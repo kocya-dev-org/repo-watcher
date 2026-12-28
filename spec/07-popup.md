@@ -51,11 +51,11 @@
 
 <a id="pu-d03"></a>
 
-### PU-D03 表示対象の通知 `visible(tab)`
+### PU-D03 表示対象の通知 `visibleItems(tab)`
 
 次を順に適用した列である。
 
-1. `popup.notifications` を、`popup.settings` の通知設定で絞り込む([NS の絞り込み](03-notification-store.md))。`popup.settings = none` なら既定値を使う。
+1. `popup.notifications` を、`popup.settings` の通知設定で絞り込む([NS-D05](03-notification-store.md#ns-d05))。`popup.settings = none` なら既定値を使う。
 2. `popup.selectedRepos ≠ []` なら、`repoKey(n) ∈ popup.selectedRepos` のものだけを残す。
 3. `tab = pull_request` なら `isPullRequest` が真のもの、`tab = issue` なら偽のものを残す。`tab = workflow` なら `[]` とする。
 4. `detectedAt` の降順に並べる。同じ時刻なら元の順を保つ。
@@ -75,7 +75,7 @@
 
 ### PU-D05 一覧の既読状態 `bulkState`
 
-`V = visible(popup.tab)` とする。
+`V = visibleItems(popup.tab)` とする。
 
 | 条件(上から順) | `bulkState` |
 | --- | --- |
@@ -187,8 +187,8 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 ### PU-T07 一覧をまとめて切り替える
 
 - **契機**: 一括切り替えのボタンを押す
-- **事前条件**: `visible(popup.tab) ≠ []`。したがって `workflow` のタブでは押せない
-- **事後条件**: `V = visible(popup.tab)` を対象に [NS-T04](03-notification-store.md#ns-t04) を行う
+- **事前条件**: `visibleItems(popup.tab) ≠ []`。したがって `workflow` のタブでは押せない
+- **事後条件**: `V = visibleItems(popup.tab)` を対象に [NS-T04](03-notification-store.md#ns-t04) を行う
   - `bulkState = all_read` なら、`ids(V)` を既読から外す
   - それ以外なら、`ids(V)` を既読に加える
 - **不変**: NS-T04 で変わらないものすべて。`V` にない通知の既読は変わらない
@@ -274,7 +274,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **不変**: ほかすべて
 - **失敗時**: `sync` への書き込みの失敗は検出しない。表示だけが切り替わる
 - **根拠**: `src/popup/App.tsx:627-640`(toggleScheduledWatchPause)
-- **補足**: `sync` が変わるので [PU-T04](#pu-t04) が続き、background ではアラームが作り直される([04-watch-cycle.md](04-watch-cycle.md))
+- **補足**: `sync` が変わるので [PU-T04](#pu-t04) が続き、background ではアラームが作り直される([WC-T04](04-watch-cycle.md#wc-t04))
 - **既知の問題**: [KG-14](90-known-gaps.md#kg-14)
 
 ### 4.5 ほかの画面を開く
@@ -321,7 +321,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | --- | --- | --- |
 | 1 | `popup.isLoading` | 読み込み中 |
 | 2 | `popup.notifications = [] ∧ popup.workflowRuns = []` | 通知なし。タブも表示しない |
-| 3 | 選択中のタブの対象(`visible(popup.tab)` または `visibleRuns`)が空 | タブと、このタブには通知がないという文 |
+| 3 | 選択中のタブの対象(`visibleItems(popup.tab)` または `visibleRuns`)が空 | タブと、このタブには通知がないという文 |
 | 4 | それ以外 | タブと、リポジトリごとの一覧 |
 
 - 順 2 は絞り込む前の列で判定する。設定ですべて除外されている場合は順 3 になる。
@@ -356,7 +356,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | --- | --- | --- |
 | 一時停止 | `popup.settings.isWatchPaused` が真なら「再開」、それ以外は「一時停止」 | `popup.settings ≠ none` |
 | 更新 | `popup.isRefreshing` なら「更新中」、それ以外は「更新」 | `¬popup.isRefreshing` |
-| 一括切り替え | `all_read` なら「すべて未読」、`partial` なら「表示中を既読」、`all_unread` なら「すべて既読」 | `visible(popup.tab) ≠ []` |
+| 一括切り替え | `all_read` なら「すべて未読」、`partial` なら「表示中を既読」、`all_unread` なら「すべて既読」 | `visibleItems(popup.tab) ≠ []` |
 | メニュー | `popup.hasUpdate` なら青い点を付ける | つねに |
 
 - **根拠**: `src/popup/App.tsx:615-622`(bulkReadButtonLabel、watchPauseButtonLabel、refreshButtonLabel)、`src/popup/App.tsx:666-732`(IconButton)

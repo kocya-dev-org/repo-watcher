@@ -215,7 +215,7 @@
 - **不変**: ほかすべて。`sync.isWatchPaused` は変わらない
 - **失敗時**: 書き込みに失敗すると `sync` は変わらない。失敗は検出せず、成功として次へ進む【実行】
 - **根拠**: `src/options/optionsApp.tsx:182-197`(chrome.storage.sync.set)
-- **補足**: `sync` が変わると、background がアラームやバッジを更新し([04-watch-cycle.md](04-watch-cycle.md))、開いている popup が読み直す([PU-T04](07-popup.md#pu-t04))
+- **補足**: `sync` が変わると、background がアラームやバッジを更新し([WC-T04](04-watch-cycle.md#wc-t04))、開いている popup が読み直す([PU-T04](07-popup.md#pu-t04))
 - **既知の問題**: [KG-10](90-known-gaps.md#kg-10)、[KG-12](90-known-gaps.md#kg-12)、[KG-13](90-known-gaps.md#kg-13)、[KG-16](90-known-gaps.md#kg-16)、[KG-17](90-known-gaps.md#kg-17)
 
 <a id="op-t09"></a>
@@ -306,7 +306,7 @@
 - **不変**: ほかすべて。通知、既読 ID、バッジは変わらない
 - **根拠**: `src/options/optionsApp.tsx:245-252`(handleResetLastCheckedAt)
 - **補足**:
-  - 確認は出ない。次の監視サイクルは、端末の時間帯で当日 0 時を基準時刻にする([04-watch-cycle.md](04-watch-cycle.md))。
+  - 確認は出ない。次の監視サイクルは、端末の時間帯で当日 0 時を基準時刻にする([WC-T07](04-watch-cycle.md#wc-t07))。
   - 監視サイクルの実行中に押すと、サイクルの最後に `local.lastCheckedAt` が書かれ、リセットは失われる。
 
 ### 4.6 リポジトリ設定ダイアログ
