@@ -195,7 +195,7 @@
   - `local.notifications' = N₁`、`local.readNotificationIds' = []`、`local.badgeCount' = c`、`chrome.badgeText' = badgeText(c)`
 - **不変**: ほかすべて
 - **既知の問題**: popup を開いた直後は `W_old = []` なので、失敗ワークフローの分がバッジから消える([KG-01](90-known-gaps.md#kg-01))。【実行】
-- **補足 1**: NS-T01b と NS-T02 の間に監視サイクルが通知を保存すると、NS-T02 がその結果を古い写しで上書きする。間はごく短い。
+- **補足 1**: NS-T01b と NS-T02 の間に監視サイクルが通知を保存すると、NS-T02 がその結果を古い写しで上書きする。間はごく短い([KG-23](90-known-gaps.md#kg-23))。
 - **補足 2**: popup を閉じたときには、この遷移は起きない([EX-A14](09-external.md#ex-a14)、[KG-14](90-known-gaps.md#kg-14))。このため、既読の通知は次に popup を開くか、次のサイクルが保存するまで残る。
 - **根拠**: `src/popup/App.tsx:454-465`
 

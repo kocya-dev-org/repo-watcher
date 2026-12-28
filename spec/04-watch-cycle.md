@@ -328,7 +328,7 @@ WC-T13 の後、WC-T15 の前に WC-T17 が起きた場合、次のサイクル�
 `sync.repos` の open の項目が `T` より後に更新され、サイクルが何度でも完了するなら、その更新はいつか `local.notifications` に反映される。
 
 - **判定**: 不成立
-- **反例**: [KG-02](90-known-gaps.md#kg-02)(既読にした後の更新)、[KG-03](90-known-gaps.md#kg-03)(検索と `D` の間の更新)、[KG-04](90-known-gaps.md#kg-04)(100 件を超えた分)、[KG-05](90-known-gaps.md#kg-05)(失敗し続けてサイクルが完了しない。上の仮定を外した場合)、[KG-21](90-known-gaps.md#kg-21)(残った既読 ID)
+- **反例**: [KG-02](90-known-gaps.md#kg-02)(既読にした後の更新)、[KG-03](90-known-gaps.md#kg-03)(検索と `D` の間の更新)、[KG-04](90-known-gaps.md#kg-04)(100 件を超えた分)、[KG-05](90-known-gaps.md#kg-05)(失敗し続けてサイクルが完了しない。上の仮定を外した場合)、[KG-21](90-known-gaps.md#kg-21)(残った既読 ID)、[KG-23](90-known-gaps.md#kg-23)(古い写しによる上書き)
 - **補足**: 更新がこれらに当たらず、[EX-A01](09-external.md#ex-a01) から [EX-A04](09-external.md#ex-a04) と [EX-A08](09-external.md#ex-a08) が成り立てば、検索した時点で open の項目について成り立つ。通知される前に close された項目は通知されない。
 
 <a id="wc-i06"></a>
