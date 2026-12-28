@@ -12,7 +12,7 @@ npm run formal:model   # モデルの検査。Java 17 以上が必要。約 1 �
 npm run formal:replay  # 実装との突き合わせ。Java は不要。約 1 分
 ```
 
-`formal:model` は、初回に検査器(Apalache に同梱の TLC)を GitHub から取得します。
+`formal:model` は、初回に検査器(Apalache に同梱の TLC)を GitHub から取得し、ハッシュを確かめて `~/.quint` に置きます。Quint 自身の取得処理は、脆弱性のある `tar` 7 を使うため、使いません(`package.json` の `overrides`)。`npm run formal:model` を一度も実行せずに `quint verify` を直接使うと、取得で失敗します。
 
 `formal:replay` の無作為な手順は、毎回同じものです。別の手順を試すときは、`FORMAL_SEED=2 FORMAL_TRACES=500 npm run formal:replay` のように指定します。
 

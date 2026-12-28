@@ -6,9 +6,11 @@
  *
  * 環境変数 `FORMAL_SEED` と `FORMAL_TRACES` で、無作為に作るトレースの種と本数を変えられる。
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const formalDirectory = import.meta.dirname;
@@ -18,6 +20,10 @@ const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs
 
 const seed = process.env.FORMAL_SEED ?? '1';
 const traceCount = process.env.FORMAL_TRACES ?? '100';
+
+/** 検査器。Quint の版を上げるときは、`quint verify --help` にある既定の版に合わせる。 */
+const APALACHE_VERSION = '0.62.4';
+const APALACHE_SHA256 = '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2';
 
 /** TLC で、到達できる全状態を調べる組み合わせ。 */
 const EXHAUSTIVE_CHECKS = [
@@ -56,11 +62,50 @@ function run(script, args, { inherit = false } = {}) {
   });
 }
 
+/**
+ * 検査器を Quint が探す場所へ入れる。
+ *
+ * Quint にも取得の処理はあるが、脆弱性のある tar 7 を前提にしている。package.json の overrides で tar 8 に
+ * 替えており、その処理は動かないため、ここでハッシュを確かめてから OS の tar で展開する。
+ */
+async function installApalache() {
+  const home = process.env.QUINT_HOME ?? join(homedir(), '.quint');
+  const target = join(home, `apalache-dist-${APALACHE_VERSION}`);
+  if (existsSync(join(target, 'apalache'))) {
+    return;
+  }
+
+  const url = `https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz`;
+  console.log(`検査器を取得する: ${url}`);
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`検査器を取得できない: HTTP ${response.status}`);
+  }
+  const archive = Buffer.from(await response.arrayBuffer());
+  const sha256 = createHash('sha256').update(archive).digest('hex');
+  if (sha256 !== APALACHE_SHA256) {
+    throw new Error(`検査器のハッシュが違う: ${sha256}`);
+  }
+
+  const work = `${target}.installing-${process.pid}`;
+  mkdirSync(work, { recursive: true });
+  try {
+    writeFileSync(join(work, 'apalache.tgz'), archive);
+    execFileSync('tar', ['-xzf', 'apalache.tgz'], { cwd: work });
+    rmSync(join(work, 'apalache.tgz'));
+    rmSync(target, { recursive: true, force: true });
+    renameSync(work, target);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 async function checkExhaustively({ main, step, invariant }, port) {
   const startedAt = Date.now();
   const output = await run(quint, [
     'verify',
     '--backend=tlc',
+    `--apalache-version=${APALACHE_VERSION}`,
     `--server-endpoint=localhost:${port}`,
     `--main=${main}`,
     `--step=${step}`,
@@ -75,6 +120,7 @@ async function checkExhaustively({ main, step, invariant }, port) {
 }
 
 async function checkModels() {
+  await installApalache();
   for (const model of ['watch', 'pat']) {
     await run(quint, ['typecheck', `${model}_mc.qnt`]);
     await run(quint, ['test', '--backend=typescript', `${model}_replay.qnt`], { inherit: true });

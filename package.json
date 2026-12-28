@@ -49,5 +49,10 @@
     "vite": "^8.2.4",
     "vitepress": "^1.6.4",
     "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "@informalsystems/quint": {
+      "tar": "^8.2.3"
+    }
   }
 }
