@@ -11,7 +11,7 @@ export const test = base.extend<{ github: FakeGithub; extension: Extension }>({
   github: async ({}, use) => {
     await use(new FakeGithub());
   },
-  extension: async ({ github }, use) => {
+  extension: async ({ github }, use, testInfo) => {
     // testInfo.outputPath() はテスト名を含む長いパスになり、そこに置くと拡張の初期化が終わらなかった
     const userDataDir = await mkdtemp(join(tmpdir(), 'repo-watcher-e2e-'));
     const extension = new Extension(userDataDir, github);
@@ -21,6 +21,10 @@ export const test = base.extend<{ github: FakeGithub; extension: Extension }>({
     } finally {
       await extension.close();
       await rm(userDataDir, { recursive: true, force: true });
+    }
+    if (github.unexpected.length > 0) {
+      // knownGap() の後でも、模擬の不備は想定した失敗に含めない
+      testInfo.expectedStatus = 'passed';
     }
     expect(github.unexpected, '模擬の GitHub が知らない要求').toEqual([]);
   },
