@@ -11,6 +11,13 @@ on:
       - "src/**"
       - "test/**"
       - "public/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "vitest.config.mts"
+      - ".oxlintrc.json"
+      - ".github/workflows/pr-checks.yml"
 
 permissions:
   contents: read
