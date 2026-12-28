@@ -26,7 +26,7 @@
 `Comment` は `body`、`url`、`createdAt`、`updatedAt?` を持つ。検索で得る `reviewThreads` のコメントには `body` と `updatedAt` がない。
 
 - 取得範囲から外れた担当者とコメントは、どの判定にも使われない。たとえば、前回の監視から 21 件以上のコメントが付いた項目では、古い側のコメントに書かれたメンションは検知されない。
-- 項目とコメントの作成者は、取得するが使わない。このため、閲覧者自身の作成や更新も検知する([KG-11](90-known-gaps.md#kg-11))。
+- 項目とコメントの作成者は、取得するが使わない。このため、閲覧者自身の作成や更新も検知する。これは不具合ではなく仕様である([KG-11](90-known-gaps.md#kg-11) の決定)。
 - **根拠**: `src/background/queries.ts:17-95`(WATCH_ISSUES_AND_PRS_QUERY)、`src/background/watchLogic.ts:42-67`(IssueOrPullRequestNode)
 
 <a id="dt-d02"></a>
