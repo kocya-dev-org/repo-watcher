@@ -232,14 +232,18 @@ export class Extension {
    */
   async openedUrl(action: () => Promise<void>): Promise<string> {
     const [page] = await Promise.all([this.context.waitForEvent('page'), action()]);
-    const cdp = await this.context.newCDPSession(page);
     let url = '';
-    await expect
-      .poll(async () => {
+    // 移動でプロセスが切り替わる間は履歴を読めず例外になるので、読めるまで接続からやり直す
+    await expect(async () => {
+      const cdp = await this.context.newCDPSession(page);
+      try {
         const { entries, currentIndex } = await cdp.send('Page.getNavigationHistory');
-        return (url = entries[currentIndex]?.url ?? '');
-      })
-      .toMatch(/^(https|chrome-extension):/);
+        url = entries[currentIndex]?.url ?? '';
+      } finally {
+        await cdp.detach().catch(() => {});
+      }
+      expect(url).toMatch(/^(https|chrome-extension):/);
+    }).toPass({ timeout: 5_000 });
     await page.close();
     return url;
   }
