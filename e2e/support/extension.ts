@@ -193,10 +193,14 @@ export class Extension {
     return this.control.evaluate(() => chrome.runtime.sendMessage({ type: 'refresh-watch-cycle' }));
   }
 
-  /** 監視のアラームをすぐに発火させる(WC-T03)。 */
+  /**
+   * 監視のアラームをすぐに発火させる(WC-T03)。
+   *
+   * 設定の変更によるアラームの作り直しが後から届くと消されるので、作り直しを待ってから呼ぶ。
+   */
   async fireAlarm() {
     await this.control.evaluate(() =>
-      chrome.alarms.create('repo-watcher-watch', { when: Date.now(), periodInMinutes: 15 }),
+      chrome.alarms.create('repo-watcher-watch', { when: Date.now(), periodInMinutes: 45 }),
     );
   }
 

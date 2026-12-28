@@ -111,7 +111,8 @@ test.describe('監視サイクル', () => {
 
   test('WC-T03 WC-T15 アラームで監視し、次のサイクルは前回の検知時刻から調べる', async ({ extension, github }) => {
     github.add({ type: 'Issue', id: 'I1', createdAt: ago({ minutes: 10 }) });
-    await extension.configure();
+    await extension.configure({ intervalMinutes: 45 });
+    await expect.poll(async () => (await extension.alarm())?.periodInMinutes).toBe(45);
     const before = (await extension.local()).lastCheckedAt;
 
     await extension.fireAlarm();
@@ -126,9 +127,8 @@ test.describe('監視サイクル', () => {
   });
 
   test('WC-I08 一時停止中は、アラームでは監視せず、手動更新では監視する', async ({ extension, github }) => {
-    await extension.configure({ isWatchPaused: true });
-    // 設定の変更によるアラームの作り直しが、発火させるアラームを消さないように待つ
-    await extension.settle();
+    await extension.configure({ isWatchPaused: true, intervalMinutes: 45 });
+    await expect.poll(async () => (await extension.alarm())?.periodInMinutes).toBe(45);
     const { scheduledTime } = (await extension.alarm())!;
 
     await extension.fireAlarm();

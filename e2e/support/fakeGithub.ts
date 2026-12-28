@@ -96,7 +96,7 @@ export class FakeGithub {
     return created;
   }
 
-  /** 項目を削除する。以後の `nodes(ids:)` は、その位置に null を返す。 */
+  /** 項目を削除する。以後の `nodes(ids:)` では見つからない。 */
   delete(id: string) {
     this.items = this.items.filter((item) => item.id !== id);
   }
@@ -188,14 +188,23 @@ export class FakeGithub {
       case 'SearchPullRequests':
       case 'SearchIssues': {
         const hits = this.search(String(variables.repoQuery));
+        // カーソルは、次に返す項目の位置
+        const start = Number(variables.after ?? 0);
+        const end = Math.min(start + SEARCH_LIMIT, hits.length);
         return ok({
-          data: { search: { issueCount: hits.length, nodes: hits.slice(0, SEARCH_LIMIT).map(toSearchNode) } },
+          data: {
+            search: {
+              issueCount: hits.length,
+              pageInfo: { hasNextPage: end < hits.length, endCursor: String(end) },
+              nodes: hits.slice(start, end).map(toSearchNode),
+            },
+          },
         });
       }
       case 'ReviewThreads':
-        return ok({ data: { nodes: this.byIds(variables.prIds).map((item) => item && toThreadsNode(item)) } });
+        return this.nodesReply(variables.prIds, toThreadsNode);
       case 'Statuses':
-        return ok({ data: { nodes: this.byIds(variables.nodeIds).map((item) => item && toStatusNode(item)) } });
+        return this.nodesReply(variables.nodeIds, toStatusNode);
       case 'Release':
         return this.latestRelease ? ok({ tag_name: this.latestRelease }) : notFound;
       case 'Workflows': {
@@ -220,8 +229,17 @@ export class FakeGithub {
     );
   }
 
-  private byIds(ids: unknown): (FakeItem | null)[] {
-    return (ids as string[]).map((id) => this.items.find((item) => item.id === id) ?? null);
+  /** `nodes(ids:)` の応答。見つからない ID の位置には null を入れ、errors を付ける(EX-A05)。 */
+  private nodesReply(ids: unknown, toNode: (item: FakeItem) => unknown): Reply {
+    const errors: { type: string; path: (string | number)[]; message: string }[] = [];
+    const nodes = (ids as string[]).map((id, index) => {
+      const item = this.items.find((candidate) => candidate.id === id);
+      if (item) return toNode(item);
+      const message = `Could not resolve to a node with the global id of '${id}'`;
+      errors.push({ type: 'NOT_FOUND', path: ['nodes', index], message });
+      return null;
+    });
+    return ok({ data: { nodes }, ...(errors.length > 0 ? { errors } : {}) });
   }
 }
 

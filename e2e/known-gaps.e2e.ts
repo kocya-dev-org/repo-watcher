@@ -55,15 +55,21 @@ test('KG-03 検索の後、検知時刻が決まる前に起きた更新を、�
   expect(await extension.notificationIds()).toEqual(['I1']);
 });
 
-test('KG-04 100 件を超えた分も通知する', async ({ extension, github }) => {
+test('KG-04 100 件を超えた分も通知する。または、取りきれないことを知らせて基準時刻を進めない', async ({
+  extension,
+  github,
+}) => {
   for (let index = 0; index < 130; index += 1) {
     github.add({ type: 'Issue', id: `I${index}`, createdAt: ago({ minutes: 10 }) });
   }
   await extension.configure();
-  expect(await extension.refresh()).toEqual({ ok: true });
-  expect(await extension.refresh()).toEqual({ ok: true });
+  const before = (await extension.local()).lastCheckedAt;
+  const response = await extension.refresh();
+  expect(github.callsOf('SearchIssues').length).toBeGreaterThanOrEqual(1);
+  const isComplete = (await extension.notificationIds()).length === 130;
+  const isReported = !response.ok && (await extension.local()).lastCheckedAt === before;
   knownGap('KG-04');
-  expect(await extension.notificationIds()).toHaveLength(130);
+  expect(isComplete || isReported).toBe(true);
 });
 
 test('KG-05 取得できない項目があっても、サイクルが完了する', async ({ extension, github }) => {

@@ -189,14 +189,17 @@ test.describe('popup の操作', () => {
     expect(await extension.badgeText()).toBe('1');
   });
 
-  test('PU-T12 更新に失敗すると理由を表示し、次に成功すると消す', async ({ extension }) => {
+  test('PU-T12 更新に失敗すると理由を表示し、次に成功すると消す', async ({ extension, github }) => {
     const popup = await extension.openPopup();
     await popup.getByRole('button', { name: 'Update', exact: true }).click();
     const error = popup.getByText('監視対象リポジトリが未設定です。');
     await expect(error).toBeVisible();
 
+    github.add({ type: 'PullRequest', id: 'P1', createdAt: ago({ minutes: 5 }) });
     await extension.configure();
     await popup.getByRole('button', { name: 'Update', exact: true }).click();
+    // エラーの文は更新を始めた時点で消えるので、結果が出てから確かめる
+    await expect(notificationTitles(popup)).toHaveText(['title of P1']);
     await expect(error).toBeHidden();
   });
 
