@@ -17,7 +17,9 @@
     "format": "prettier --write .",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs"
+    "docs:preview": "vitepress preview docs",
+    "formal:model": "node formal/run.mjs model",
+    "formal:replay": "node formal/run.mjs replay"
   },
   "keywords": [],
   "author": "",
@@ -32,6 +34,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@informalsystems/quint": "^0.35.1",
     "@types/chrome": "^0.1.31",
     "@types/node": "^22.10.5",
     "@types/react": "^19.2.6",

@@ -1,0 +1,130 @@
+/**
+ * 形式検証を実行する。
+ *
+ * - `node formal/run.mjs model`: モデルの型検査、再現手順の確認、TLC による全状態の検査(Java が必要)
+ * - `node formal/run.mjs replay`: モデルからトレースを作り、実際のコードで再生する
+ *
+ * 環境変数 `FORMAL_SEED` と `FORMAL_TRACES` で、無作為に作るトレースの種と本数を変えられる。
+ */
+import { spawn } from 'node:child_process';
+import { mkdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const formalDirectory = import.meta.dirname;
+const require = createRequire(import.meta.url);
+const quint = join(dirname(require.resolve('@informalsystems/quint/package.json')), 'dist/src/cli.js');
+const vitest = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
+
+const seed = process.env.FORMAL_SEED ?? '1';
+const traceCount = process.env.FORMAL_TRACES ?? '100';
+
+/** TLC で、到達できる全状態を調べる組み合わせ。 */
+const EXHAUSTIVE_CHECKS = [
+  { main: 'watch_mc', step: 'stepNotifications', invariant: 'safety' },
+  { main: 'watch_mc', step: 'stepBadge', invariant: 'safety' },
+  { main: 'pat_mc', step: 'step', invariant: 'crI01' },
+  { main: 'pat_mc', step: 'stepSequential', invariant: 'sequentialSafety' },
+];
+
+/** 無作為なトレースの作り方。 */
+const REPLAYS = [
+  { model: 'watch', invariant: 'safety', steps: 60 },
+  { model: 'pat', invariant: 'crI01', steps: 30 },
+];
+
+/**
+ * Node.js のスクリプトを実行し、失敗したら出力を付けて例外にする。
+ * @param {string} script 実行するスクリプト
+ * @param {string[]} args 引数
+ * @param {{ inherit?: boolean }} [options] `inherit` が真なら、出力をそのまま表示する
+ * @returns {Promise<string>} 出力
+ */
+function run(script, args, { inherit = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, ...args], {
+      cwd: formalDirectory,
+      stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout?.on('data', (chunk) => (output += chunk));
+    child.stderr?.on('data', (chunk) => (output += chunk));
+    child.on('error', reject);
+    child.on('close', (code) =>
+      code === 0 ? resolve(output) : reject(new Error(`失敗: ${args.join(' ')}\n${output.slice(-6000)}`)),
+    );
+  });
+}
+
+async function checkExhaustively({ main, step, invariant }, port) {
+  const startedAt = Date.now();
+  const output = await run(quint, [
+    'verify',
+    '--backend=tlc',
+    `--server-endpoint=localhost:${port}`,
+    `--main=${main}`,
+    `--step=${step}`,
+    `--invariant=${invariant}`,
+    `${main}.qnt`,
+  ]);
+  const states = /(\d+) distinct states found, 0 states left/.exec(output)?.[1];
+  if (!states) {
+    throw new Error(`全状態を調べ終えていない: ${main} ${step}\n${output.slice(-6000)}`);
+  }
+  console.log(`ok ${main} ${step} ${invariant}: ${states} 状態、${Math.round((Date.now() - startedAt) / 1000)} 秒`);
+}
+
+async function checkModels() {
+  for (const model of ['watch', 'pat']) {
+    await run(quint, ['typecheck', `${model}_mc.qnt`]);
+    await run(quint, ['test', '--backend=typescript', `${model}_replay.qnt`], { inherit: true });
+  }
+
+  // 2 件ずつ並行に調べる。変換に使うサーバーが重ならないよう、ポートを分ける
+  const queue = [...EXHAUSTIVE_CHECKS];
+  const worker = async (port) => {
+    for (let check = queue.shift(); check; check = queue.shift()) {
+      await checkExhaustively(check, port);
+    }
+  };
+  await Promise.all([worker(8822), worker(8823)]);
+}
+
+async function replayTraces() {
+  for (const { model, invariant, steps } of REPLAYS) {
+    const directory = join(formalDirectory, '.traces', model);
+    rmSync(directory, { recursive: true, force: true });
+    mkdirSync(directory, { recursive: true });
+
+    const source = `${model}_replay.qnt`;
+    await run(quint, ['test', '--backend=typescript', `--out-itf=${directory}/{test}.itf.json`, source]);
+    await run(quint, [
+      'run',
+      '--backend=typescript',
+      '--init=initR',
+      '--step=stepR',
+      `--invariant=${invariant}`,
+      `--seed=${seed}`,
+      `--max-samples=${traceCount}`,
+      `--n-traces=${traceCount}`,
+      `--max-steps=${steps}`,
+      `--out-itf=${directory}/random_{seq}.itf.json`,
+      source,
+    ]);
+  }
+  await run(vitest, ['run', '--config', 'vitest.config.mts'], { inherit: true });
+}
+
+const commands = { model: checkModels, replay: replayTraces };
+const command = commands[process.argv[2]];
+if (!command) {
+  console.error('使い方: node formal/run.mjs <model|replay>');
+  process.exit(2);
+}
+
+try {
+  await command();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
