@@ -2,6 +2,8 @@ node_modules
 dist
 codex
 coverage
+test-results
+playwright-report
 
 .docs
 security-reports
