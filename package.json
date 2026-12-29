@@ -13,6 +13,7 @@
     "test": "vitest --run",
     "cov": "vitest run --coverage",
     "test:watch": "vitest --watch",
+    "test:e2e": "npm run build && tsc -p e2e && playwright test",
     "lint": "oxlint src",
     "format": "prettier --write .",
     "docs:dev": "vitepress dev docs",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@informalsystems/quint": "^0.35.1",
+    "@playwright/test": "~1.63.0",
     "@types/chrome": "^0.1.31",
     "@types/node": "^22.10.5",
     "@types/react": "^19.2.6",
