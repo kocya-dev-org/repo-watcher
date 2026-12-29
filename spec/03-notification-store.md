@@ -42,7 +42,7 @@
 
 `src/shared/notifications.ts` の `markNotificationAsRead`(既読にするだけの関数)は、拡張のどこからも呼ばれない。
 
-- **根拠**: `src/popup/App.tsx:404-413`(withReadState)
+- **根拠**: `src/popup/App.tsx:285-295`(withReadState)
 
 ## 2. 絞り込みとバッジ
 
@@ -205,7 +205,7 @@
 - **事前条件**: NS-T01a が終わった
 - **事後条件**: `popup.readIds' = ∅`、`popup.notifications'`、`popup.workflowRuns'`、`popup.filter'` は、NS-T01a を終えた時点の値
 - **不変**: ほかすべて
-- **根拠**: `src/popup/App.tsx:245-256`(loadPopupState)、`:332-341`(reloadPopupState)、`src/shared/notificationStore.ts:97-99`(pruneRead)
+- **根拠**: `src/popup/App.tsx:245-256`(loadPopupState)、`:355-365`(reloadPopupState)、`src/shared/notificationStore.ts:97-99`(pruneRead)
 
 <a id="ns-t02"></a>
 
@@ -217,7 +217,7 @@
 - **不変**: ほかすべて
 - **補足 1**: 実行するのは background である。popup のページは閉じると同時に破棄されるため、popup 自身では行えない。
 - **補足 2**: SW が止まると接続も切れる。開いている popup は 1 秒後につなぎ直し、SW を起こす。止まってからつなぎ直すまでの間に popup を閉じた場合、この遷移は起きず、既読の通知は次に popup を開くまで残る。バッジには影響しない。
-- **根拠**: `src/background/eventListeners.ts:73`(popupPorts)、`:80-85`、`src/popup/App.tsx:362-368`(connect)
+- **根拠**: `src/background/eventListeners.ts:73`(popupPorts)、`:80-85`、`src/popup/App.tsx:386-392`(connect)
 
 <a id="ns-t03"></a>
 
@@ -229,11 +229,11 @@
   - `popup.readIds' = mark(popup.readIds, {id}, b)`([NS-D04](#ns-d04))
   - 続けて、[NS-D13](#ns-d13) により `local.readNotificationIds' = mark(local.readNotificationIds, {id}, b)`
 - **不変**: `local.notifications`、`popup.notifications`、ほかすべて
-- **失敗時**: 保存できなければ、`popup.readIds` のうち `id` だけを押す前の状態に戻し、`popup.refreshError` にエラーを表示する
+- **失敗時**: 保存できなければ、`popup.readIds` からこの操作の変更だけを取り消し、`popup.refreshError` にエラーを表示する
 - **補足 1**: 通知のリンクを開くだけでは既読にならない。
 - **補足 2**: 保存するのは、押した通知の既読だけである。popup の写しが古くても、ほかの通知の既読と、読み込んだ後に届いた通知は変わらない。
 - **補足 3**: popup を開いている間に、監視サイクルが同じ項目の新しい更新を保存していても、popup の一覧には現れない。このとき既読にすると、見えていない更新も既読になる。
-- **根拠**: `src/popup/App.tsx:402-429`(applyReadState)、`:435-437`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:56`
+- **根拠**: `src/popup/App.tsx:426-453`(applyReadState)、`:459-461`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:56`
 
 <a id="ns-t04"></a>
 
@@ -243,8 +243,8 @@
 - **事前条件**: popup が開いている。`V` を、選択中のタブとリポジトリの絞り込みで表示されている通知の ID の集合とする
 - **事後条件**: `b = ¬(V ≠ ∅ ∧ V ⊆ popup.readIds)` とし、`{id}` の代わりに `V` を対象として NS-T03 と同じ
 - **不変**: NS-T03 と同じ
-- **失敗時**: NS-T03 と同じ。戻すのは、この操作で変わった通知だけである
-- **根拠**: `src/popup/App.tsx:221-237`(getBulkReadState)、`:530-535`(toggleBulkReadState)
+- **失敗時**: NS-T03 と同じ。続けて同じ通知を切り替えた操作があれば、その結果は残る
+- **根拠**: `src/popup/App.tsx:221-237`(getBulkReadState)、`:554-559`(toggleBulkReadState)
 
 ## 8. 性質
 

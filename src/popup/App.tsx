@@ -273,6 +273,27 @@ function requestWatchCycleRefresh(): Promise<RefreshWatchCycleResponse> {
   });
 }
 
+/** 既読状態の 1 回の変更。 */
+type ReadStateChange = { ids: string[]; isRead: boolean };
+
+/**
+ * 既読 ID の集合に変更を加える。
+ * @param readIds 変更前の既読 ID
+ * @param change 加える変更
+ * @returns 変更後の既読 ID
+ */
+function withReadState(readIds: Set<string>, { ids, isRead }: ReadStateChange): Set<string> {
+  const next = new Set(readIds);
+  for (const id of ids) {
+    if (isRead) {
+      next.add(id);
+    } else {
+      next.delete(id);
+    }
+  }
+  return next;
+}
+
 /**
  * ポップアップのルートコンポーネント。
  *
@@ -294,6 +315,8 @@ const App: React.FC = () => {
   const [selectedRepositories, setSelectedRepositories] = useState<string[]>([]);
   const [collapsedRepositories, setCollapsedRepositories] = useState<Set<string>>(new Set());
   const readIdsRef = useRef<Set<string>>(new Set());
+  const savedReadIdsRef = useRef<Set<string>>(new Set());
+  const pendingReadChangesRef = useRef<ReadStateChange[]>([]);
   const menuPopoverRef = useRef<HTMLDivElement>(null);
 
   const manifestVersion = chrome.runtime.getManifest().version;
@@ -332,6 +355,7 @@ const App: React.FC = () => {
   const reloadPopupState = useCallback(async () => {
     const { state, settings: syncSettings } = await loadPopupState();
 
+    savedReadIdsRef.current = new Set();
     readIdsRef.current = new Set();
     setReadIds(new Set());
     setNotifications(state.notifications);
@@ -400,32 +424,32 @@ const App: React.FC = () => {
    * @param isRead 既読にするなら true、未読に戻すなら false
    */
   const applyReadState = (ids: string[], isRead: boolean) => {
-    const withReadState = (current: Iterable<string>, targets: string[], read: boolean) => {
-      const next = new Set(current);
-      for (const id of targets) {
-        if (read) {
-          next.add(id);
-        } else {
-          next.delete(id);
-        }
-      }
-      return next;
+    const change: ReadStateChange = { ids, isRead };
+    // 保存の成否が決まるまでは、保存できた状態に待っている変更を重ねて表示する
+    const showReadIds = () => {
+      readIdsRef.current = pendingReadChangesRef.current.reduce(withReadState, savedReadIdsRef.current);
+      setReadIds(readIdsRef.current);
     };
-    const changedIds = ids.filter((id) => readIdsRef.current.has(id) !== isRead);
-    const showReadIds = (next: Set<string>) => {
-      readIdsRef.current = next;
-      setReadIds(next);
+    const settle = () => {
+      pendingReadChangesRef.current = pendingReadChangesRef.current.filter((pending) => pending !== change);
+      showReadIds();
     };
 
-    showReadIds(withReadState(readIdsRef.current, ids, isRead));
+    pendingReadChangesRef.current = [...pendingReadChangesRef.current, change];
+    showReadIds();
     updateNotificationStore((state) => ({
-      readNotificationIds: Array.from(withReadState(state.readNotificationIds, ids, isRead)),
-    })).catch((error) => {
-      console.error('既読状態を保存できませんでした:', error);
-      // 保存を待つ間に切り替えたほかの通知は、そのまま残す
-      showReadIds(withReadState(readIdsRef.current, changedIds, !isRead));
-      setRefreshError(t('popup.refresh.errorFallback'));
-    });
+      readNotificationIds: Array.from(withReadState(new Set(state.readNotificationIds), change)),
+    })).then(
+      () => {
+        savedReadIdsRef.current = withReadState(savedReadIdsRef.current, change);
+        settle();
+      },
+      (error) => {
+        console.error('既読状態を保存できませんでした:', error);
+        settle();
+        setRefreshError(t('popup.refresh.errorFallback'));
+      },
+    );
   };
 
   /**
