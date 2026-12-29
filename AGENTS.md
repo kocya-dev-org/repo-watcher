@@ -47,6 +47,8 @@
   Chrome extension manifest v3 の定義です。
 - `test/background.spec.ts`
   バックグラウンド登録と Chrome API モック周辺の軽量なスモークテストです。
+- `e2e/*`
+  ビルドした拡張を Chromium に読み込み、`spec/` の仕様書どおりに動くかを確かめる Playwright のテストです。書き方と既知の問題の扱いは `e2e/README.md` を参照してください。
 - `dist/`
   Chrome に unpacked extension として読み込むための Vite ビルド成果物です。
 
@@ -105,6 +107,7 @@
 
 - `npm run build`
 - `npm run test`
+- `npm run test:e2e`(初回は `npx playwright install chromium` が必要です)
 - `npm run lint`（oxlint を実行します。設定は `.oxlintrc.json` です）
 - `npm run format`
 
