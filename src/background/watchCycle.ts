@@ -188,16 +188,16 @@ async function searchIssuesAndPullRequests(
  * @param client GraphQL クライアント
  * @param query 実行するクエリ
  * @param variables クエリの変数
- * @returns 取得した項目 (取得できなければ null) と、存在しない以外の理由で一部または全部を取得できなかった位置とその理由
+ * @returns 取得した項目 (取得できなければ null) と、存在しない以外の理由で一部または全部を取得できなかった位置とその理由の一覧
  */
 async function queryNodes<T>(
   client: GithubGraphqlClient,
   query: string,
   variables: Record<string, string[]>,
-): Promise<{ nodes: (T | null)[]; failures: Map<number, string | undefined> }> {
+): Promise<{ nodes: (T | null)[]; failures: { index: number; type?: string }[] }> {
   try {
     const result = await client<{ nodes?: (T | null)[] }>(query, variables);
-    return { nodes: result.nodes ?? [], failures: new Map() };
+    return { nodes: result.nodes ?? [], failures: [] };
   } catch (error) {
     const { data, errors } = (error ?? {}) as {
       data?: { nodes?: (T | null)[] | null } | null;
@@ -214,8 +214,8 @@ async function queryNodes<T>(
     debugLog('nodes query partially failed', sanitizeError(error));
     const failures = errors
       .filter(({ type }) => type !== 'NOT_FOUND')
-      .map(({ type, path }) => [path?.[1] as number, type] as const);
-    return { nodes: data?.nodes ?? [], failures: new Map(failures) };
+      .map(({ type, path }) => ({ index: path?.[1] as number, type }));
+    return { nodes: data?.nodes ?? [], failures };
   }
 }
 
@@ -380,7 +380,7 @@ async function fetchLatestNotificationStatus(
 
     for (const [nodeIndex, node] of nodes.entries()) {
       // 一部の値だけを取得できなかった項目も、取得できた値と見分けられないので、前回の状態を残す
-      if (failures.has(nodeIndex)) {
+      if (failures.some(({ index: failedIndex }) => failedIndex === nodeIndex)) {
         status.unresolvedNodeIds.add(chunk[nodeIndex]);
         continue;
       }
@@ -481,8 +481,8 @@ async function detectThreadNotifications(
   const { nodes, failures } = await queryNodes<PullRequestReviewThreadsNode>(client, WATCH_REVIEW_THREADS_QUERY, {
     prIds: updatedPullRequestIds,
   });
-  debugLog('WatchReviewThreads result', { nodes, failures: [...failures] });
-  if ([...failures.values()].some((type) => type !== 'FORBIDDEN')) {
+  debugLog('WatchReviewThreads result', { nodes, failures });
+  if (failures.some(({ type }) => type !== 'FORBIDDEN')) {
     throw new Error('レビュースレッドを取得できませんでした。');
   }
 

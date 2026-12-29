@@ -1505,7 +1505,10 @@ describe('background integration', () => {
 
     /** 項目ごとのエラーを付けた応答を、クライアントが投げる例外として返す。 */
     const partialError = (nodes: unknown[], type: string, path: (string | number)[]) =>
-      Object.assign(new Error('partial'), { data: { nodes }, errors: [{ type, path }] });
+      Object.assign(new Error('partial'), {
+        data: { nodes },
+        errors: type.split(' ').map((item) => ({ type: item, path })),
+      });
     const pullRequest = {
       ...node('P1', '2026-05-06T08:00:00Z'),
       __typename: 'PullRequest',
@@ -1532,6 +1535,8 @@ describe('background integration', () => {
 
     it.each([
       ['SERVICE_UNAVAILABLE', false],
+      // 同じ PR に複数のエラーがあるとき、後のエラーで一時的なエラーを隠さない
+      ['SERVICE_UNAVAILABLE FORBIDDEN', false],
       ['FORBIDDEN', true],
       ['NOT_FOUND', true],
     ])('レビュースレッドを %s で取得できないとき、サイクルの成否は %s', async (type, ok) => {
