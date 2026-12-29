@@ -64,7 +64,12 @@ ST-I01、ST-I02(ID の重複と一致)と WC-I02(失敗したサイクルは何�
 
 1. `watch.qnt` か `pat.qnt` の遷移を、直した後の動作に変える。
 2. 該当する `kg…Test` の `expect` を、問題が起きないことの確認に変える。
-3. `noUnexplainedLoss` などの許す理由から、その番号を除く。`npm run formal:model` が通れば、起こりうる順序のどれでも直っている。
+3. 全状態の検査に、直した性質を加える。
+   - 通知と監視サイクル: `noUnexplainedLoss` などの許す理由から、その番号を除く。
+   - PAT: `crI02`、`crI03`、`crI05` は、割り込みのない `stepSequential` でしか検査していない。割り込みがあっても成り立つように直したら、`formal/run.mjs` の `EXHAUSTIVE_CHECKS` に、`step: 'step'` とその性質の組み合わせを加える。
+
+   `npm run formal:model` が通れば、加えた性質は、下の「限界」に書いた範囲で起こりうる順序のどれでも成り立つ。
+
 4. `spec/` の遷移、性質の判定、既知の問題を更新する。
 
 | 問題                              | 確かめ方                             |

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 
 const formalDirectory = import.meta.dirname;
 const require = createRequire(import.meta.url);
@@ -24,6 +24,9 @@ const traceCount = process.env.FORMAL_TRACES ?? '100';
 /** 検査器。Quint の版を上げるときは、`quint verify --help` にある既定の版に合わせる。 */
 const APALACHE_VERSION = '0.62.4';
 const APALACHE_SHA256 = '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2';
+
+/** 検査器の置き場所。Quint は `formal/` で動かすため、相対パスが同じ場所を指すよう絶対パスにして渡す。 */
+const quintHome = resolvePath(process.env.QUINT_HOME ?? join(homedir(), '.quint'));
 
 /** TLC で、到達できる全状態を調べる組み合わせ。 */
 const EXHAUSTIVE_CHECKS = [
@@ -50,6 +53,7 @@ function run(script, args, { inherit = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [script, ...args], {
       cwd: formalDirectory,
+      env: { ...process.env, QUINT_HOME: quintHome },
       stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -69,8 +73,7 @@ function run(script, args, { inherit = false } = {}) {
  * 替えており、その処理は動かないため、ここでハッシュを確かめてから OS の tar で展開する。
  */
 async function installApalache() {
-  const home = process.env.QUINT_HOME ?? join(homedir(), '.quint');
-  const target = join(home, `apalache-dist-${APALACHE_VERSION}`);
+  const target = join(quintHome, `apalache-dist-${APALACHE_VERSION}`);
   if (existsSync(join(target, 'apalache'))) {
     return;
   }
