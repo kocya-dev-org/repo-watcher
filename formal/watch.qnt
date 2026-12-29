@@ -279,7 +279,9 @@ module watch {
         badge: 0,
         runs: if (cycle.runsOk) cycle.runs else local.runs,
         lastChecked: baseline,
-        processed: cycle.hits.keys().filter(i => cycle.hits.get(i).updated > baseline)
+        // 検索を送った後の更新は、同じ秒の更新と区別できないので記録しない(DT-D14)。
+        processed: cycle.hits.keys()
+          .filter(i => cycle.hits.get(i).updated > baseline and cycle.hits.get(i).updated <= cycle.searchedAt)
           .mapBy(i => cycle.hits.get(i).updated),
       }, Set()),
       cycle' = IDLE,

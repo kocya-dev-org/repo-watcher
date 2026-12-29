@@ -400,10 +400,10 @@ const App: React.FC = () => {
    * @param isRead 既読にするなら true、未読に戻すなら false
    */
   const applyReadState = (ids: string[], isRead: boolean) => {
-    const withReadState = (current: Iterable<string>) => {
+    const withReadState = (current: Iterable<string>, targets: string[], read: boolean) => {
       const next = new Set(current);
-      for (const id of ids) {
-        if (isRead) {
+      for (const id of targets) {
+        if (read) {
           next.add(id);
         } else {
           next.delete(id);
@@ -411,18 +411,19 @@ const App: React.FC = () => {
       }
       return next;
     };
-    const previousReadIds = readIdsRef.current;
+    const changedIds = ids.filter((id) => readIdsRef.current.has(id) !== isRead);
     const showReadIds = (next: Set<string>) => {
       readIdsRef.current = next;
       setReadIds(next);
     };
 
-    showReadIds(withReadState(previousReadIds));
+    showReadIds(withReadState(readIdsRef.current, ids, isRead));
     updateNotificationStore((state) => ({
-      readNotificationIds: Array.from(withReadState(state.readNotificationIds)),
+      readNotificationIds: Array.from(withReadState(state.readNotificationIds, ids, isRead)),
     })).catch((error) => {
       console.error('既読状態を保存できませんでした:', error);
-      showReadIds(previousReadIds);
+      // 保存を待つ間に切り替えたほかの通知は、そのまま残す
+      showReadIds(withReadState(readIdsRef.current, changedIds, !isRead));
       setRefreshError(t('popup.refresh.errorFallback'));
     });
   };

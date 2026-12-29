@@ -162,12 +162,7 @@ const WorkflowDialog: React.FC<WorkflowDialogProps> = ({ repos, workflows, onOk,
                 <div id={workflowsId}>
                   {isExpanded &&
                     repoWorkflows.map((workflow) => {
-                      const checked = selected.some(
-                        (item) =>
-                          item.owner === workflow.owner &&
-                          item.name === workflow.name &&
-                          item.workflowId === workflow.workflowId,
-                      );
+                      const checked = selected.some((item) => toKey(item) === toKey(workflow));
                       return (
                         <label key={workflow.workflowId} style={{ display: 'block', padding: '3px 8px' }}>
                           <input type="checkbox" checked={checked} onChange={() => toggle(workflow)} />{' '}

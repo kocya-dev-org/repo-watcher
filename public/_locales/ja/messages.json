@@ -157,6 +157,14 @@
     "message": "リセット",
     "description": "最終チェック日時リセットボタン"
   },
+  "load_error": {
+    "message": "設定の読み込みに失敗しました",
+    "description": "設定の読み込み失敗メッセージ"
+  },
+  "load_retry": {
+    "message": "再試行",
+    "description": "設定を読み込み直すボタン"
+  },
   "save_submit": {
     "message": "保存",
     "description": "保存ボタン"

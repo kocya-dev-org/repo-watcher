@@ -559,6 +559,81 @@ describe('options App', () => {
     await view.unmount();
   });
 
+  it('設定を読み込めなければ失敗を知らせ、再試行できる', async () => {
+    chromeMock.setSyncState({ intervalMinutes: 45 });
+    chromeMock.chrome.storage.sync.get.mockImplementationOnce(() => {
+      throw new Error('storage error');
+    });
+    const view = await renderReact(<OptionsApp />);
+    await flushPromises();
+    const submitButton = () => view.container.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+    expect(view.container.textContent).toContain('設定の読み込みに失敗しました');
+    expect(submitButton()?.disabled).toBe(true);
+
+    await click(view.container, '再試行');
+    expect(view.container.textContent).not.toContain('設定の読み込みに失敗しました');
+    expect(submitButton()?.disabled).toBe(false);
+    expect(view.container.querySelector<HTMLInputElement>('input[aria-label="監視間隔"]')?.value).toBe('45');
+    await view.unmount();
+  });
+
+  it('ほかの画面の変更と合わさっても、Issue の通知が無効なら担当だけの設定を残さない', async () => {
+    const view = await renderReact(<OptionsApp />);
+    chromeMock.setSyncState({ notifyAssignedIssuesOnly: true });
+    const notifyIssues = Array.from(view.container.querySelectorAll('label'))
+      .find((label) => label.textContent?.includes('全てのissueの通知を有効にする'))
+      ?.querySelector('input');
+    await act(async () => notifyIssues?.click());
+    await submit(view.container);
+
+    expect(chromeMock.getSyncState()).toEqual({ notifyIssues: false, notifyAssignedIssuesOnly: false });
+    await view.unmount();
+  });
+
+  it('保存を待つ間の編集を残し、次の保存で書き込む', async () => {
+    const view = await renderReact(<OptionsApp />);
+    const interval = view.container.querySelector('input[aria-label="監視間隔"]') as HTMLInputElement;
+    const retention = view.container.querySelector('input[aria-label="通知を保持する日数"]') as HTMLInputElement;
+    await setTextValue(interval, '30');
+
+    let finishSaving = () => {};
+    chromeMock.chrome.storage.sync.set.mockImplementationOnce((_items: unknown, callback: () => void) => {
+      finishSaving = callback;
+    });
+    await submit(view.container);
+    await setTextValue(retention, '7');
+    await act(async () => finishSaving());
+    await flushPromises();
+    expect(retention.value).toBe('7');
+
+    await submit(view.container);
+    expect(chromeMock.getSyncState()).toMatchObject({ expiredRetentionDays: 7 });
+    await view.unmount();
+  });
+
+  it('リポジトリ名の大文字と小文字が変わっても、選択中のワークフローを選択中と表示する', async () => {
+    chromeMock.setSyncState({
+      repos: [{ owner: 'octo', name: 'Repo' }],
+      workflows: [{ owner: 'octo', name: 'repo', workflowId: 1, workflowName: 'CI', path: '.github/workflows/ci.yml' }],
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ workflows: [{ id: 1, name: 'CI', path: '.github/workflows/ci.yml' }] }),
+      })),
+    );
+    const view = await renderReact(<OptionsApp />);
+    await click(view.container, 'ワークフロー設定');
+
+    expect(view.container.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')?.checked).toBe(
+      true,
+    );
+    vi.unstubAllGlobals();
+    await view.unmount();
+  });
+
   it('KG-18 形式の違うリポジトリと重複を知らせ、直すまで確定しない', async () => {
     const view = await renderReact(<OptionsApp />);
     await click(view.container, 'リポジトリ設定');

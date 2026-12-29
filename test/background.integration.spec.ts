@@ -1464,6 +1464,54 @@ describe('background integration', () => {
       expect(notificationIds()).toEqual(['FORBIDDEN', 'OPEN']);
     });
 
+    /** 項目ごとのエラーを付けた応答を、クライアントが投げる例外として返す。 */
+    const partialError = (nodes: unknown[], type: string, path: (string | number)[]) =>
+      Object.assign(new Error('partial'), { data: { nodes }, errors: [{ type, path }] });
+    const pullRequest = {
+      ...node('P1', '2026-05-06T08:00:00Z'),
+      __typename: 'PullRequest',
+      isDraft: false,
+    };
+
+    it('KG-05 一部の値だけを取得できない項目は、前回の状態を残す', async () => {
+      chromeMock.setLocalState({
+        lastCheckedAt: '2026-05-06T07:00:00Z',
+        notifications: [{ ...stored('P1'), isPullRequest: true, isApproved: true }],
+      });
+      mockGithub([], () => {
+        throw partialError(
+          [{ __typename: 'PullRequest', id: 'P1', closed: false, isDraft: false, reviewDecision: null }],
+          'SERVICE_UNAVAILABLE',
+          ['nodes', 0, 'reviewDecision'],
+        );
+      });
+      await importBackground();
+
+      expect(await refresh()).toEqual({ ok: true });
+      expect(chromeMock.getLocalState().notifications).toMatchObject([{ id: 'P1', isApproved: true }]);
+    });
+
+    it.each([
+      ['SERVICE_UNAVAILABLE', false],
+      ['FORBIDDEN', true],
+      ['NOT_FOUND', true],
+    ])('レビュースレッドを %s で取得できないとき、サイクルの成否は %s', async (type, ok) => {
+      const lastCheckedAt = '2026-05-06T07:00:00Z';
+      chromeMock.setLocalState({ lastCheckedAt });
+      mockGithub([]);
+      const respond = backgroundMocks.client.getMockImplementation();
+      backgroundMocks.client.mockImplementation(async (query: string, variables?: { repoQuery?: string }) => {
+        if (query.includes('WatchReviewThreads')) throw partialError([null], type, ['nodes', 0]);
+        if (variables?.repoQuery?.includes('is:pr')) return { search: { nodes: [pullRequest] } };
+        return respond?.(query, variables);
+      });
+      await importBackground();
+
+      expect(await refresh()).toMatchObject({ ok });
+      // 失敗したサイクルは基準時刻を進めず、次のサイクルで調べ直す
+      expect(chromeMock.getLocalState().lastCheckedAt === lastCheckedAt).toBe(!ok);
+    });
+
     it('KG-05 項目ごとではないエラーなら、サイクルを失敗とする', async () => {
       const lastCheckedAt = '2026-05-06T07:00:00Z';
       chromeMock.setLocalState({ lastCheckedAt, notifications: [stored('I1')] });

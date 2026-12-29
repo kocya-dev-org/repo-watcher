@@ -40,6 +40,17 @@ describe('serverClock', () => {
   });
 });
 
+describe('応答を待つ間に端末の時計が変わったとき', () => {
+  const started = at('2026-05-06T09:00:10.000Z');
+  const FIVE_MINUTES = 300_000;
+
+  it.each([-FIVE_MINUTES, FIVE_MINUTES])('%i ミリ秒ずれても、応答の時刻より後にしない', (jump) => {
+    const clock = createServerClock();
+    clock.observe('Wed, 06 May 2026 09:00:11 GMT', started + 1_500 + jump);
+    expect(clock.toServerTime(started)).toBeLessThanOrEqual(at('2026-05-06T09:00:11.000Z'));
+  });
+});
+
 describe('検索の範囲(KG-03)', () => {
   const searchedAt = at('2026-05-06T09:00:30.500Z');
 

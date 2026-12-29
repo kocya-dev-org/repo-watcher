@@ -45,14 +45,14 @@
 
 `nodes(ids:)` は、渡した ID ごとに項目を返す。項目が削除された場合や見えなくなった場合は、その位置に `null` を返し、`type` が `NOT_FOUND` のエラーを `errors` に付ける。【推測】
 
-| 応答                                                       | 扱い                                                                                          |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `null` で、エラーがない                                    | close 済みと同じ                                                                              |
-| `errors` がすべて個々の項目のもので、`type = NOT_FOUND`    | close 済みと同じ                                                                              |
-| `errors` がすべて個々の項目のもので、`type` がほかの値     | 状態を確認できなかったものとし、通知をそのまま残す([NS-D11](03-notification-store.md#ns-d11)) |
-| 項目を特定できないエラーがある、または `data.nodes` がない | 問い合わせの失敗([EX-A06](#ex-a06))                                                           |
+| 応答                                                                                               | 扱い                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` で、エラーがない                                                                            | close 済みと同じ                                                                                                                                                                                   |
+| `errors` がすべて個々の項目のもので、`type = NOT_FOUND`                                            | close 済みと同じ                                                                                                                                                                                   |
+| `errors` がすべて個々の項目のもので、`type` がほかの値。項目の一部の値だけを取得できない場合も含む | 状態の問い合わせでは、状態を確認できなかったものとし、通知をそのまま残す([NS-D11](03-notification-store.md#ns-d11))。レビュースレッドの問い合わせでは、[WC-T10](04-watch-cycle.md#wc-t10) のとおり |
+| 項目を特定できないエラーがある、または `data.nodes` がない                                         | 問い合わせの失敗([EX-A06](#ex-a06))                                                                                                                                                                |
 
-- **根拠**: `src/background/watchCycle.ts:193-218`(queryNodes)
+- **根拠**: `src/background/watchCycle.ts:193-220`(queryNodes)
 
 <a id="ex-a06"></a>
 
@@ -62,7 +62,7 @@
 
 - `errors` で例外になることは、`@octokit/graphql` 9 系のコードで確かめた。
 - 時間切れは設定していない。応答が返らない場合の打ち切りは、Chrome の動作による([EX-A09](#ex-a09))。
-- **根拠**: `src/background/watchCycle.ts:141-154`(createGithubClient)
+- **根拠**: `src/background/watchCycle.ts:142-154`(createGithubClient)
 
 ## 2. Chrome
 
@@ -132,7 +132,7 @@ GitHub REST API の実行一覧は新しい順に並び、先頭が最新の実�
 popup を閉じるとページごと破棄され、React の後始末は実行されない。background との接続(`chrome.runtime.connect`)は切れ、background に `onDisconnect` が届く。SW が止まったときは、popup に `onDisconnect` が届く。
 
 - 【実行】ビルドした拡張の popup のページを Chromium のタブで開いて閉じ、background が既読の通知を取り除くこと、SW を止めた後も popup がつなぎ直して同じ動作をすることを確かめた。アイコンから開く popup の窓では確かめていない。
-- 既読 ID は [NS-T03](03-notification-store.md#ns-t03) がその場で保存するため、閉じても残る。
+- 既読 ID は [NS-T03](03-notification-store.md#ns-t03) がその場で保存するため、保存が終わっていれば、閉じても残る。保存は popup の中で行い、ほかの処理が[ロック](01-state.md#st-d08)を取っていれば待つので、押した直後に閉じると残らないことがある。
 
 <a id="ex-a15"></a>
 
@@ -148,13 +148,14 @@ Web Locks API(`navigator.locks`)のロックは、同じ拡張の SW、popup、�
 
 ### EX-D03 GitHub の時計への換算 `toServerTime(t)`
 
-`t` は端末の時計で測った時刻である。サイクルの中で受け取った GraphQL の応答ごとに、`Date` ヘッダーの時刻から受信した端末の時刻を引いた差を求め、その最大を `offset` とする。
+`t` は、検索を送る直前に端末の時計で測った時刻である。検索の応答ごとに、`Date` ヘッダーの時刻から受信した端末の時刻を引いた差を求め、その最大を `offset`、`Date` ヘッダーの時刻の最小を `first` とする。
 
-`toServerTime(t) = t + offset`。どの応答にも `Date` ヘッダーがなければ、`offset = 0` とする。
+`toServerTime(t) = min(t + offset, first)`。どの応答にも `Date` ヘッダーがなければ、`toServerTime(t) = t` とする。
 
 - `Date` ヘッダーは秒未満が切り捨てられ、応答が届くまでの時間も含まないので、差は実際のずれ以下になる。このため、換算した時刻は実際の GitHub の時刻より遅くならない。検索の範囲は広がる側にだけずれる。
+- 検索の応答を待つ間に端末の時計が変わると、`offset` は正しくない。戻された場合は `offset` が大きくなりすぎるので、`first` を上限にする。進められた場合は時刻が早まり、検索の範囲が広がるだけである。
 - 前提として、`Date` ヘッダーの時計と、項目の更新時刻の時計は同じとする。【推測】
-- **根拠**: `src/background/serverClock.ts:27-41`(createServerClock)、`src/background/watchCycle.ts:141-154`(createGithubClient)
+- **根拠**: `src/background/serverClock.ts:29-46`(createServerClock)、`src/background/watchCycle.ts:142-154`(createGithubClient)
 
 ## 4. 欠番
 

@@ -14,6 +14,8 @@ export type ServerClock = {
   observe: (dateHeader: string | null, receivedAt: number) => void;
   /**
    * 端末の時刻を GitHub の時刻へ換算する。ずれを測れていなければそのまま返す。
+   *
+   * 応答を受け取る前の時刻だけを渡す。最初の応答の時刻より後にはならない。
    * @param localTime 端末の時刻 (ミリ秒)
    * @returns GitHub の時刻 (ミリ秒)
    */
@@ -26,6 +28,7 @@ export type ServerClock = {
  */
 export function createServerClock(): ServerClock {
   let offset: number | null = null;
+  let earliestServerTime = Number.POSITIVE_INFINITY;
 
   return {
     observe: (dateHeader, receivedAt) => {
@@ -35,7 +38,9 @@ export function createServerClock(): ServerClock {
       }
       // どの測定も実際のずれ以下になるため、最も大きいものが最も正確である
       offset = Math.max(offset ?? Number.NEGATIVE_INFINITY, serverTime - receivedAt);
+      earliestServerTime = Math.min(earliestServerTime, serverTime);
     },
-    toServerTime: (localTime) => localTime + (offset ?? 0),
+    // 応答を待つ間に端末の時計が戻されると、ずれを大きく測ってしまう。応答の時刻を上限にする
+    toServerTime: (localTime) => Math.min(localTime + (offset ?? 0), earliestServerTime),
   };
 }

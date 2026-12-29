@@ -157,6 +157,14 @@
     "message": "Reset",
     "description": "Reset last checked button"
   },
+  "load_error": {
+    "message": "Failed to load settings",
+    "description": "Settings load error message"
+  },
+  "load_retry": {
+    "message": "Retry",
+    "description": "Button to reload the settings"
+  },
   "save_submit": {
     "message": "Save",
     "description": "Save button"

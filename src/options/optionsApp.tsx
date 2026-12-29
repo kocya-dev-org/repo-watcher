@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
@@ -51,6 +51,26 @@ function pickChangedSettings(base: EditableSettings, next: EditableSettings): Pa
 }
 
 /**
+ * 保存を待つ間に編集されなかった項目について、保存した値を返す。
+ * @param submitted 保存を押した時点のフォーム
+ * @param current 現在のフォーム
+ * @param saved 保存した設定
+ * @returns 編集されなかった項目だけを持つ、保存した設定
+ */
+function pickUneditedSettings(
+  submitted: SettingsForm,
+  current: SettingsForm,
+  saved: EditableSettings,
+): Partial<EditableSettings> {
+  return Object.fromEntries(
+    Object.entries(saved).filter(([key]) => {
+      const field = key as keyof EditableSettings;
+      return current[field] === submitted[field];
+    }),
+  );
+}
+
+/**
  * sync storage から、設定画面で編集する設定を読み込む。
  * @returns 現在の設定
  */
@@ -96,6 +116,7 @@ const OptionsApp: React.FC = () => {
   const [form, setForm] = useState<SettingsForm>({ ...SYNC_SETTINGS_DEFAULTS, pat: '' });
   /** 画面に読み込んだ時点の設定。読み込みが終わるまでは null で、保存できない。 */
   const [loadedSettings, setLoadedSettings] = useState<EditableSettings | null>(null);
+  const [hasLoadError, setHasLoadError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -117,6 +138,19 @@ const OptionsApp: React.FC = () => {
       });
     });
 
+  /** 設定をフォームへ読み込む。失敗したら、保存できないまま再試行を促す。 */
+  const loadForm = useCallback(async () => {
+    setHasLoadError(false);
+    try {
+      const settings = await loadEditableSettings();
+      setLoadedSettings(settings);
+      setForm((prev) => ({ ...settings, pat: prev.pat }));
+    } catch (error) {
+      console.error('設定の読み込みに失敗しました:', error);
+      setHasLoadError(true);
+    }
+  }, []);
+
   useEffect(() => {
     let isActive = true;
 
@@ -132,17 +166,16 @@ const OptionsApp: React.FC = () => {
       }
     });
 
-    void loadEditableSettings().then((settings) => {
+    queueMicrotask(() => {
       if (isActive) {
-        setLoadedSettings(settings);
-        setForm((prev) => ({ ...settings, pat: prev.pat }));
+        void loadForm();
       }
     });
 
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [loadForm]);
 
   /**
    * フォーム状態を部分的に更新する。
@@ -173,6 +206,8 @@ const OptionsApp: React.FC = () => {
         const changes = pickChangedSettings(loadedSettings, normalizeSettings(input));
         const current = await loadEditableSettings();
         const next = { ...current, ...changes };
+        // ほかの画面での変更と合わさっても、担当だけの設定が単独で残らないようにする
+        next.notifyAssignedIssuesOnly &&= next.notifyIssues;
         // 監視から外したリポジトリのワークフローは、一緒に外す
         const repoKeys = new Set(next.repos.map((repo) => getRepoKey(repo.owner, repo.name)));
         next.workflows = next.workflows.filter(({ owner, name }) => repoKeys.has(getRepoKey(owner, name)));
@@ -183,14 +218,14 @@ const OptionsApp: React.FC = () => {
         }
         // ほかの画面で変わった項目も含め、保存した結果を表示する
         setLoadedSettings(next);
-        setForm((prev) => ({ ...prev, ...next }));
+        setForm((prev) => ({ ...prev, ...pickUneditedSettings(form, prev, next) }));
 
         if (pat.trim().length > 0) {
           await saveEncryptedPat(pat.trim());
         }
 
         setHasSavedPat(await loadPatStatus());
-        setForm((prev) => ({ ...prev, pat: '' }));
+        setForm((prev) => (prev.pat === pat ? { ...prev, pat: '' } : prev));
         setSaveMessage(t('save.success'));
         setTimeout(() => setSaveMessage(null), 2000);
       } catch (error) {
@@ -434,6 +469,16 @@ const OptionsApp: React.FC = () => {
           <button type="submit" disabled={isSaving || !loadedSettings} style={primaryButtonStyle}>
             {t('save.submit')}
           </button>
+          {hasLoadError && (
+            <>
+              <span role="alert" style={{ color: COLORS.danger }}>
+                {t('load.error')}
+              </span>
+              <button type="button" onClick={() => void loadForm()} style={secondaryButtonStyle}>
+                {t('load.retry')}
+              </button>
+            </>
+          )}
           {saveMessage && <span style={{ color: COLORS.success }}>{saveMessage}</span>}
           {saveError && <span style={{ color: COLORS.danger }}>{saveError}</span>}
         </div>

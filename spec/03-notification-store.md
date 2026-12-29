@@ -42,7 +42,7 @@
 
 `src/shared/notifications.ts` の `markNotificationAsRead`(既読にするだけの関数)は、拡張のどこからも呼ばれない。
 
-- **根拠**: `src/popup/App.tsx:403-413`(withReadState)
+- **根拠**: `src/popup/App.tsx:404-413`(withReadState)
 
 ## 2. 絞り込みとバッジ
 
@@ -120,8 +120,8 @@
 `L` は、通知元の項目の状態を GitHub に問い合わせた結果である。
 
 - `L.open`: open である項目の ID の集合
-- `L.unresolved`: 状態を確認できなかった項目の ID の集合。GitHub が「存在しない」以外の理由で項目ごとのエラーを返したものと、問い合わせた後に保存された通知のものからなる
-- `L.info`: ID から、`commentCount` と、PR なら `isApproved`、`isChangesRequested`、`isDraft` への対応表
+- `L.unresolved`: 状態を確認できなかった項目の ID の集合。GitHub が「存在しない」以外の理由で項目ごとのエラーを返したもの(一部の値だけを取得できなかったものを含む)と、問い合わせた後に保存された通知のものからなる
+- `L.info`: ID から、`commentCount` と、PR なら `isApproved`、`isChangesRequested`、`isDraft` への対応表。`L.unresolved` の項目は含まない
 
 <a id="ns-d10"></a>
 
@@ -130,7 +130,7 @@
 `n.sourceNodeId` が `L.info` にあれば、そこにあるフィールドを `n` に上書きする。なければ `n` のままとする。
 
 - `title`、`latestCommentUrl`、`isViewerAssignee`、`detectedAt`、`kinds` は、この処理では変わらない。
-- **根拠**: `src/background/watchLogic.ts:440-474`(applyLatestResultStatus)、`:485-521`(removeClosedNotifications)、`src/background/watchCycle.ts:360-408`(fetchLatestNotificationStatus)
+- **根拠**: `src/background/watchLogic.ts:440-474`(applyLatestResultStatus)、`:485-521`(removeClosedNotifications)、`src/background/watchCycle.ts:362-410`(fetchLatestNotificationStatus)
 
 <a id="ns-d11"></a>
 
@@ -229,11 +229,11 @@
   - `popup.readIds' = mark(popup.readIds, {id}, b)`([NS-D04](#ns-d04))
   - 続けて、[NS-D13](#ns-d13) により `local.readNotificationIds' = mark(local.readNotificationIds, {id}, b)`
 - **不変**: `local.notifications`、`popup.notifications`、ほかすべて
-- **失敗時**: 保存できなければ、`popup.readIds` を押す前の値に戻し、`popup.refreshError` にエラーを表示する
+- **失敗時**: 保存できなければ、`popup.readIds` のうち `id` だけを押す前の状態に戻し、`popup.refreshError` にエラーを表示する
 - **補足 1**: 通知のリンクを開くだけでは既読にならない。
 - **補足 2**: 保存するのは、押した通知の既読だけである。popup の写しが古くても、ほかの通知の既読と、読み込んだ後に届いた通知は変わらない。
 - **補足 3**: popup を開いている間に、監視サイクルが同じ項目の新しい更新を保存していても、popup の一覧には現れない。このとき既読にすると、見えていない更新も既読になる。
-- **根拠**: `src/popup/App.tsx:402-428`(applyReadState)、`:434-436`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:56`
+- **根拠**: `src/popup/App.tsx:402-429`(applyReadState)、`:435-437`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:56`
 
 <a id="ns-t04"></a>
 
@@ -243,8 +243,8 @@
 - **事前条件**: popup が開いている。`V` を、選択中のタブとリポジトリの絞り込みで表示されている通知の ID の集合とする
 - **事後条件**: `b = ¬(V ≠ ∅ ∧ V ⊆ popup.readIds)` とし、`{id}` の代わりに `V` を対象として NS-T03 と同じ
 - **不変**: NS-T03 と同じ
-- **失敗時**: NS-T03 と同じ
-- **根拠**: `src/popup/App.tsx:221-237`(getBulkReadState)、`:529-534`(toggleBulkReadState)
+- **失敗時**: NS-T03 と同じ。戻すのは、この操作で変わった通知だけである
+- **根拠**: `src/popup/App.tsx:221-237`(getBulkReadState)、`:530-535`(toggleBulkReadState)
 
 ## 8. 性質
 
