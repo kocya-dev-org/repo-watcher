@@ -63,11 +63,6 @@ export class GatedBrowser {
   /** ロックを取らずに、{@link LOCKED_KEYS} を書いた記録。 */
   readonly unlockedWrites: string[] = [];
 
-  /** 操作を保留せず、すぐに実行する読み取り。モデルで扱わない、最新版の表示のためのもの。 */
-  private static isUngated(query: unknown): boolean {
-    return typeof query === 'object' && query !== null && Object.keys(query).every((key) => key.startsWith('latest'));
-  }
-
   createContext(name: string): Context {
     const context = new Context(name);
     this.contexts.push(context);
@@ -205,12 +200,9 @@ export class GatedBrowser {
     };
     const areaFor = (area: Area) => ({
       get: (query: StorageItems, callback: Callback) => {
-        const read = () => callback(structuredClone({ ...query, ...pick(this.store[area], Object.keys(query)) }));
-        if (GatedBrowser.isUngated(query)) {
-          read();
-          return;
-        }
-        enqueue(`${area}.get`, read);
+        enqueue(`${area}.get`, () =>
+          callback(structuredClone({ ...query, ...pick(this.store[area], Object.keys(query)) })),
+        );
       },
       set: (items: StorageItems, callback?: () => void) => {
         const written = structuredClone(items);

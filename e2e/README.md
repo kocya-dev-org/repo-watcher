@@ -26,7 +26,7 @@ npm run test:e2e
 
 ## 既知の問題の扱い
 
-`spec/90-known-gaps.md` の問題のうち、修正したものは `fixed-gaps.e2e.ts` で、仕様としたもの(KG-04、KG-09、KG-11)は `watch-cycle.e2e.ts` で確かめる。
+`spec/90-known-gaps.md` の問題のうち、修正したものは `fixed-gaps.e2e.ts` で、仕様としたもの(KG-04、KG-11)は `watch-cycle.e2e.ts` で確かめる。KG-09 は、機能を削除したので対象がない。
 
 新しく見つけた不具合をすぐに直さないときは、期待する動作を検証するテストを書き、破れる性質を確かめる直前で `knownGap('KG-nn')` を呼ぶ。今は失敗することの宣言で、一覧では `✘` と表示されるが、全体の結果は成功になる。直すと「Expected to fail, but passed」で失敗するので、`knownGap` の行を消してふつうのテストにし、`spec/` も合わせる。
 

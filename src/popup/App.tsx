@@ -6,7 +6,6 @@ import MenuIcon from '@mui/icons-material/Menu';
 import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import IconButton from '@mui/material/IconButton';
@@ -30,8 +29,7 @@ import { loadSyncSettings, SYNC_SETTINGS_DEFAULTS, type SyncSettings } from '../
 import { COLORS } from '../shared/colors';
 import { getMessage } from '../shared/i18n';
 import NotificationItem from './NotificationItem';
-import { getHelpUrl, getWebStoreUrl } from '../shared/linkUrls';
-import { isNewerVersion } from '../shared/releaseCheck';
+import { getHelpUrl } from '../shared/linkUrls';
 import type { WorkflowRunResult } from '../shared/workflows';
 import WorkflowItem from './WorkflowItem';
 import { repositoryGroupHeaderButtonStyle, repositoryGroupHeaderStyle } from '../shared/repositoryGroupHeaderStyles';
@@ -295,23 +293,12 @@ const App: React.FC = () => {
   const [selectedTab, setSelectedTab] = useState<NotificationTab>('pull_request');
   const [selectedRepositories, setSelectedRepositories] = useState<string[]>([]);
   const [collapsedRepositories, setCollapsedRepositories] = useState<Set<string>>(new Set());
-  const [hasUpdate, setHasUpdate] = useState(false);
   const readIdsRef = useRef<Set<string>>(new Set());
   const menuPopoverRef = useRef<HTMLDivElement>(null);
 
   const manifestVersion = chrome.runtime.getManifest().version;
   const popupIconUrl = chrome.runtime.getURL('icon48.png');
   const helpUrl = getHelpUrl();
-
-  useEffect(() => {
-    chrome.storage.local.get({ latestReleaseVersion: null }, (items) => {
-      setHasUpdate(
-        typeof items.latestReleaseVersion === 'string' &&
-          items.latestReleaseVersion.length > 0 &&
-          isNewerVersion(items.latestReleaseVersion, manifestVersion),
-      );
-    });
-  }, [manifestVersion]);
 
   useEffect(() => {
     const menuPopover = menuPopoverRef.current;
@@ -499,15 +486,6 @@ const App: React.FC = () => {
     setIsRepositoryMenuOpen(false);
   };
 
-  /**
-   * Chrome ウェブストアの拡張ページを新規タブで開き、メニューを閉じる。
-   */
-  const openWebStore = () => {
-    chrome.tabs.create({ url: getWebStoreUrl() });
-    document.getElementById('menu-popover')?.hidePopover();
-    setIsRepositoryMenuOpen(false);
-  };
-
   const handleRefresh = async () => {
     setRefreshError(null);
     setIsRefreshing(true);
@@ -664,14 +642,7 @@ const App: React.FC = () => {
             sx={headerIconButtonSx}
             className="menu-anchor-button"
           >
-            <Badge
-              variant="dot"
-              invisible={!hasUpdate}
-              overlap="circular"
-              sx={{ '& .MuiBadge-badge': { backgroundColor: COLORS.accent } }}
-            >
-              <MenuIcon fontSize="small" />
-            </Badge>
+            <MenuIcon fontSize="small" />
           </IconButton>
         </div>
         <style>{menuPopoverStyle}</style>
@@ -767,25 +738,6 @@ const App: React.FC = () => {
             }}
           >
             <span>{t('popup.version.label', manifestVersion)}</span>
-            {hasUpdate && (
-              <button
-                type="button"
-                onClick={openWebStore}
-                aria-label={t('popup.update.newLabelAriaLabel')}
-                title={t('popup.update.newLabelAriaLabel')}
-                style={{
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '10px',
-                  color: COLORS.bgDefault,
-                  backgroundColor: COLORS.accent,
-                  borderRadius: '10px',
-                  padding: '1px 6px',
-                }}
-              >
-                {t('popup.update.newLabel')}
-              </button>
-            )}
           </div>
         </div>
       </header>

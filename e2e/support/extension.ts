@@ -37,8 +37,6 @@ export type LocalState = {
   encryptedPat: unknown;
   patCurrentStartupAt: string;
   patPreviousStartupAt: string;
-  latestReleaseVersion: string | null;
-  latestReleaseCheckedAt: string;
 };
 
 /** Chromium に読み込んだ拡張を操作する。 */
@@ -80,10 +78,8 @@ export class Extension {
     this.origin = `chrome-extension://${new URL(worker.url()).host}`;
     this.control = this.context.pages()[0] ?? (await this.context.newPage());
     await this.control.goto(`${this.origin}/manifest.json`);
-    // インストール時の処理(アラームの設定と最新版の確認)が終わるまで待つ
-    await expect
-      .poll(async () => (await this.alarm()) !== null && Boolean((await this.local()).latestReleaseCheckedAt))
-      .toBe(true);
+    // インストール時の処理(アラームの設定)が終わるまで待つ
+    await expect.poll(async () => (await this.alarm()) !== null).toBe(true);
   }
 
   async close() {
@@ -158,10 +154,6 @@ export class Extension {
         await chrome.action.setBadgeText({ text: items.badgeCount > 0 ? String(items.badgeCount) : '' });
       }
     }, state);
-  }
-
-  async removeLocal(keys: (keyof LocalState)[]) {
-    await this.control.evaluate((names) => chrome.storage.local.remove(names), keys);
   }
 
   /** `local` の空きが `bytes` になるまで、拡張が使わないキーで埋める。 */

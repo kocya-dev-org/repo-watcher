@@ -125,7 +125,6 @@ class Replay {
       lastCheckedAt: toIso(state.local.lastChecked),
       viewerLogin: 'viewer',
       viewerLoginPatKey: 'pat-hash',
-      latestReleaseCheckedAt: toIso(0),
     };
     await this.startServiceWorker();
     // モデルの初期状態は、最初の起動処理が終わった後である

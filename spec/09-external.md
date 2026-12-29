@@ -1,6 +1,6 @@
 # 09 外部への前提
 
-この文書は、GitHub と Chrome の動作のうち、この仕様書のほかの部分が前提とするものを定める。後半で、最新版の確認を定める。記法は [00-overview.md](00-overview.md) に従う。
+この文書は、GitHub と Chrome の動作のうち、この仕様書のほかの部分が前提とするものを定める。後半で、時計の換算を定める。記法は [00-overview.md](00-overview.md) に従う。
 
 形式検証では、前提(`A`)を環境のモデルの制約として扱う。前提が崩れると、「条件つき成立」とした性質は保証されない。
 
@@ -80,7 +80,7 @@
 
 `chrome.storage` の読み書きに失敗すると、`chrome.runtime.lastError` が設定される【文書】。拡張はこれを調べ、呼び出し元の処理を失敗させる。
 
-- 例外は、popup での一時停止の切り替え([PU-T13](07-popup.md#pu-t13))、画面の表示だけに使う読み取り([PU-T02](07-popup.md#pu-t02)、[OP-T04](08-options.md#op-t04))、最新版の確認([EX-T01](#ex-t01))である。これらは失敗を調べない。
+- 例外は、popup での一時停止の切り替え([PU-T13](07-popup.md#pu-t13))、最新取得日時の表示に使う読み取り([OP-T04](08-options.md#op-t04))である。これらは失敗を調べない。
 - **根拠**: `src/shared/chromeStorage.ts:15-26`(getStorage)、`:36-47`(setStorage)
 
 <a id="ex-a09"></a>
@@ -156,42 +156,6 @@ Web Locks API(`navigator.locks`)のロックは、同じ拡張の SW、popup、�
 - 前提として、`Date` ヘッダーの時計と、項目の更新時刻の時計は同じとする。【推測】
 - **根拠**: `src/background/serverClock.ts:27-41`(createServerClock)、`src/background/watchCycle.ts:141-154`(createGithubClient)
 
-## 4. 最新版の確認
+## 4. 欠番
 
-最新版の確認をインストール後に一度しか行わないのは、仕様である。Chrome 拡張は自動で更新されるため、最新版かを確認し続ける必要がない([KG-09](90-known-gaps.md#kg-09) の決定)。
-
-<a id="ex-d01"></a>
-
-### EX-D01 最新版の取得 `fetchLatest()`
-
-このリポジトリの最新リリースを REST API で取得し、タグ名の先頭の `v` または `V` を除いた文字列を返す。PAT は使わない。通信の失敗、HTTP の失敗、タグ名がない場合は `none` を返し、例外にはしない。
-
-- **根拠**: `src/shared/releaseCheck.ts:33-52`(fetchLatestReleaseVersion)
-
-<a id="ex-d02"></a>
-
-### EX-D02 版の比較 `isNewer(latest, current)`
-
-`-` または `+` より後ろを除き、`.` で区切った先頭の 3 つを整数として左から比べる。`latest` が大きければ真、等しければ偽である。欠けた部分と数でない部分は 0 とする。
-
-- popup は、保存された版が `isNewer` で現在の版より新しいときに、更新の案内を出す。
-- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)、`src/popup/App.tsx:306-314`
-
-<a id="ex-t01"></a>
-
-### EX-T01 最新版の確認
-
-- **契機**: SW の起動(起き直すたび)
-- **事前条件**: `local.latestReleaseVersion = none ∧ local.latestReleaseCheckedAt = none`
-- **事後条件**: `local.latestReleaseVersion' = fetchLatest()`、`local.latestReleaseCheckedAt' = now`
-- **不変**: ほかすべて。事前条件が成り立たなければ、通信もせず何も変えない
-- **補足**: `local.latestReleaseCheckedAt` を消す処理はない。最初の確認に失敗した場合も、確認し直さない
-- **根拠**: `src/background/releaseCheck.ts:13-26`(checkLatestReleaseOnce)、`src/background/index.ts:19`
-
-<a id="ex-i01"></a>
-
-### EX-I01 確認は高々一度である
-
-`local.latestReleaseCheckedAt ≠ none` になった後、`local.latestReleaseVersion` は変わらない。
-
-- **判定**: 成立
+`EX-D01`、`EX-D02`、`EX-T01`、`EX-I01`(最新版の確認)は欠番とする。Chrome 拡張は自動で更新されるため、機能ごと削除した([KG-09](90-known-gaps.md#kg-09))。
