@@ -109,7 +109,7 @@ test.describe('監視サイクル', () => {
     expect(github.callsOf('Release').map((call) => call.authorization)).not.toContain(`bearer ${TEST_PAT}`);
   });
 
-  test('WC-T03 WC-T15 アラームで監視し、次のサイクルは前回の検知時刻から調べる', async ({ extension, github }) => {
+  test('WC-T03 WC-T15 アラームで監視し、次のサイクルは前回の検索より前から調べる', async ({ extension, github }) => {
     github.add({ type: 'Issue', id: 'I1', createdAt: ago({ minutes: 10 }) });
     await extension.configure({ intervalMinutes: 45 });
     await expect.poll(async () => (await extension.alarm())?.periodInMinutes).toBe(45);
@@ -259,6 +259,16 @@ test.describe('監視サイクル', () => {
     expect(badgeCount).toBe(1);
   });
 
+  test('KG-04 1 回の検索で 100 件を超えた分は取得しない(仕様)', async ({ extension, github }) => {
+    for (let index = 0; index < 130; index += 1) {
+      github.add({ type: 'Issue', id: `I${index}`, createdAt: ago({ minutes: 10 }) });
+    }
+    await extension.configure();
+    expect(await extension.refresh()).toEqual({ ok: true });
+    expect(github.callsOf('SearchIssues')).toHaveLength(1);
+    expect(await extension.notificationIds()).toHaveLength(100);
+  });
+
   test('KG-11 自分の操作も、ほかの人の操作と同じように通知する(仕様)', async ({ extension, github }) => {
     github.add({ type: 'Issue', id: 'mine', author: 'kohei', createdAt: ago({ minutes: 5 }) });
     await extension.configure();
@@ -320,7 +330,10 @@ test.describe('service worker とブラウザの起動', () => {
     expect(await extension.refresh()).toEqual({ ok: true });
   });
 
-  test('EX-T01 最新版の確認が済んでいなければ確認し、済んでいれば確認しない', async ({ extension, github }) => {
+  test('EX-T01 KG-09 最新版の確認が済んでいなければ確認し、済んでいれば確認しない(仕様)', async ({
+    extension,
+    github,
+  }) => {
     github.latestRelease = 'v99.0.0';
     await extension.removeLocal(['latestReleaseVersion', 'latestReleaseCheckedAt']);
     await extension.restartServiceWorker();

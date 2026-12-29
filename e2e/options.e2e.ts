@@ -17,15 +17,12 @@ test.describe('設定の保存', () => {
 
     await options.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(options.getByText('Saved', { exact: true })).toBeVisible();
+    // KG-16 変えた項目だけを書く
     expect(await extension.sync()).toEqual({
-      repos: [],
-      workflows: [],
       intervalMinutes: 45,
       notifyDraftPr: false,
       autoRemoveClosed: false,
-      notifyIssues: true,
       notifyAssignedIssuesOnly: true,
-      autoRemoveExpired: true,
       expiredRetentionDays: 7,
     });
     await expect.poll(async () => (await extension.alarm())?.periodInMinutes).toBe(45);
