@@ -157,6 +157,14 @@
     "message": "Zurücksetzen",
     "description": "Reset last checked button"
   },
+  "load_error": {
+    "message": "Einstellungen konnten nicht geladen werden",
+    "description": "Settings load error message"
+  },
+  "load_retry": {
+    "message": "Erneut versuchen",
+    "description": "Button to reload the settings"
+  },
   "save_submit": {
     "message": "Speichern",
     "description": "Save button"

@@ -182,7 +182,7 @@
 
 `threads` を問い合わせる対象は、`nodes` のうち `type = PullRequest ∧ id ≠ none ∧ after(updatedAt, T)` の項目である。対象がなければ問い合わせず、`threads = []` とする。
 
-- **根拠**: `src/background/watchLogic.ts:250-256`(getUpdatedPullRequestIds)、`:410-432`(applyThreadNotificationKinds)、`src/background/watchCycle.ts:464-483`(detectThreadNotifications)、`:661-663`(detectedNotifications)
+- **根拠**: `src/background/watchLogic.ts:250-256`(getUpdatedPullRequestIds)、`:410-432`(applyThreadNotificationKinds)、`src/background/watchCycle.ts:469-491`(detectThreadNotifications)、`:671-673`(detectedNotifications)
 
 <a id="dt-d14"></a>
 

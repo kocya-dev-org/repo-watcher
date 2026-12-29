@@ -1704,6 +1704,26 @@ describe('popup App', () => {
     await view.unmount();
   });
 
+  it('既読を保存できなくても、続けて切り替えたほかの通知の表示は残す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chromeMock.setLocalState({ notifications: [pullRequest('P1'), pullRequest('P2')], badgeCount: 2 });
+    const view = await renderReact(<App />);
+    const unreadButton = (title: string) =>
+      findClickableItem(view.container, title)?.querySelector<HTMLButtonElement>('button[title="未読"]');
+
+    chromeMock.failNextSet('local');
+    await act(async () => {
+      unreadButton('title of P1')?.click();
+      unreadButton('title of P2')?.click();
+    });
+    await flushPromises();
+
+    expect(chromeMock.getLocalState()).toMatchObject({ readNotificationIds: ['P2'] });
+    expect(unreadButton('title of P1')).toBeTruthy();
+    expect(unreadButton('title of P2')).toBeFalsy();
+    await view.unmount();
+  });
+
   it('既読の通知を取り除いた結果を保存できなくても、一覧を表示する', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     chromeMock.setLocalState({

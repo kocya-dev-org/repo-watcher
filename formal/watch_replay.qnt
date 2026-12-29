@@ -125,6 +125,12 @@ module watch_replay {
     .then(rTick).then(rGhUpdate("I1")).then(wholeCycle)
     .expect(local.notifs.keys() == Set("I1"))
 
+  /// 検索の応答が遅れて、送った後の更新が結果に入っても、反映済みとは記録しない。
+  run kg03DelayedSearchIsNotRecordedTest = initR
+    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline)
+    .then(rTick).then(rGhCreate("I1")).then(rCycleSearch).then(fetchStatus).then(rCycleSave)
+    .expect(local.notifs.keys() == Set("I1") and local.lastChecked == 0 and local.processed == Map())
+
   run kg05MissingNodeDoesNotStopWatchingTest = initR
     .then(rGhCreate("I1")).then(wholeCycle).then(rGhDelete("I1"))
     .then(rTick).then(rGhCreate("P1")).then(wholeCycle)

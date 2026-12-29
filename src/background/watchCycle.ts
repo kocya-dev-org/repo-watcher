@@ -135,10 +135,10 @@ export function resetRuntimeState() {
  *
  * 設定で保存された PAT を Authorization ヘッダーに設定して返す。
  * @param pat GitHub Personal Access Token
- * @param clock 応答から GitHub の時刻とのずれを測る時計
+ * @param clock 応答から GitHub の時刻とのずれを測る時計。測らないなら省略する
  * @returns GraphQL クライアント
  */
-function createGithubClient(pat: string, clock: ServerClock): GithubGraphqlClient {
+function createGithubClient(pat: string, clock?: ServerClock): GithubGraphqlClient {
   return graphql.defaults({
     headers: {
       authorization: `bearer ${pat}`,
@@ -146,7 +146,7 @@ function createGithubClient(pat: string, clock: ServerClock): GithubGraphqlClien
     request: {
       fetch: async (url: string, init?: RequestInit) => {
         const response = await fetch(url, init);
-        clock.observe(response.headers.get('date'), Date.now());
+        clock?.observe(response.headers.get('date'), Date.now());
         return response;
       },
     },
@@ -188,16 +188,16 @@ async function searchIssuesAndPullRequests(
  * @param client GraphQL クライアント
  * @param query 実行するクエリ
  * @param variables クエリの変数
- * @returns 取得した項目 (取得できなければ null) と、存在しない以外の理由で取得できなかった位置
+ * @returns 取得した項目 (取得できなければ null) と、存在しない以外の理由で一部または全部を取得できなかった位置とその理由
  */
 async function queryNodes<T>(
   client: GithubGraphqlClient,
   query: string,
   variables: Record<string, string[]>,
-): Promise<{ nodes: (T | null)[]; failedIndexes: Set<number> }> {
+): Promise<{ nodes: (T | null)[]; failures: Map<number, string | undefined> }> {
   try {
     const result = await client<{ nodes?: (T | null)[] }>(query, variables);
-    return { nodes: result.nodes ?? [], failedIndexes: new Set() };
+    return { nodes: result.nodes ?? [], failures: new Map() };
   } catch (error) {
     const { data, errors } = (error ?? {}) as {
       data?: { nodes?: (T | null)[] | null } | null;
@@ -212,8 +212,10 @@ async function queryNodes<T>(
     }
 
     debugLog('nodes query partially failed', sanitizeError(error));
-    const failed = errors.filter(({ type }) => type !== 'NOT_FOUND').map(({ path }) => path?.[1] as number);
-    return { nodes: data?.nodes ?? [], failedIndexes: new Set(failed) };
+    const failures = errors
+      .filter(({ type }) => type !== 'NOT_FOUND')
+      .map(({ type, path }) => [path?.[1] as number, type] as const);
+    return { nodes: data?.nodes ?? [], failures: new Map(failures) };
   }
 }
 
@@ -372,16 +374,16 @@ async function fetchLatestNotificationStatus(
 
   for (let index = 0; index < nodeIds.length; index += NOTIFICATION_STATUS_CHUNK_SIZE) {
     const chunk = nodeIds.slice(index, index + NOTIFICATION_STATUS_CHUNK_SIZE);
-    const { nodes, failedIndexes } = await queryNodes<NotificationStatusNode>(client, WATCH_NOTIFICATION_STATUS_QUERY, {
+    const { nodes, failures } = await queryNodes<NotificationStatusNode>(client, WATCH_NOTIFICATION_STATUS_QUERY, {
       nodeIds: chunk,
     });
 
-    for (const failedIndex of failedIndexes) {
-      if (!nodes[failedIndex]) {
-        status.unresolvedNodeIds.add(chunk[failedIndex]);
+    for (const [nodeIndex, node] of nodes.entries()) {
+      // 一部の値だけを取得できなかった項目も、取得できた値と見分けられないので、前回の状態を残す
+      if (failures.has(nodeIndex)) {
+        status.unresolvedNodeIds.add(chunk[nodeIndex]);
+        continue;
       }
-    }
-    for (const node of nodes) {
       if (
         (node?.__typename !== 'Issue' && node?.__typename !== 'PullRequest') ||
         typeof node.id !== 'string' ||
@@ -454,6 +456,9 @@ async function fetchUpdatedIssuesAndPullRequests(
 
 /**
  * 自分へのメンションを含む未解決レビュー スレッドの新規コメントを検知する。
+ *
+ * 一時的な理由で調べられない PR があれば、次のサイクルで調べ直せるよう例外を投げる。
+ * 権限がない PR は、待っても調べられないので飛ばす。
  * @param client GraphQL クライアント
  * @param notifications 種別判定済みの通知一覧
  * @param issuesAndPrs 検索で取得した項目一覧
@@ -473,10 +478,13 @@ async function detectThreadNotifications(
     return notifications;
   }
 
-  const { nodes, failedIndexes } = await queryNodes<PullRequestReviewThreadsNode>(client, WATCH_REVIEW_THREADS_QUERY, {
+  const { nodes, failures } = await queryNodes<PullRequestReviewThreadsNode>(client, WATCH_REVIEW_THREADS_QUERY, {
     prIds: updatedPullRequestIds,
   });
-  debugLog('WatchReviewThreads result', { nodes, failedIndexes });
+  debugLog('WatchReviewThreads result', { nodes, failures: [...failures] });
+  if ([...failures.values()].some((type) => type !== 'FORBIDDEN')) {
+    throw new Error('レビュースレッドを取得できませんでした。');
+  }
 
   const pullRequests = nodes.filter((node) => node !== null);
   return applyThreadNotificationKinds(notifications, pullRequests, lastCheckedAt, viewerLogin);
@@ -620,8 +628,7 @@ async function runWatchCycle(): Promise<WatchCycleResult> {
   const localState = await loadLocalRuntimeStorage();
   hydrateRuntimeState(localState);
 
-  const clock = createServerClock();
-  const client = createGithubClient(settings.pat, clock);
+  const client = createGithubClient(settings.pat);
   const lastCheckedAt = resolveLastCheckedAt();
   const viewerLogin = await ensureViewerLogin(client, settings.pat, localState);
   debugLog('watch cycle started', {
@@ -632,8 +639,11 @@ async function runWatchCycle(): Promise<WatchCycleResult> {
 
   // 検索の後に起きた更新を次のサイクルで拾えるよう、通信の前に測る
   const searchStartedAt = Date.now();
+  // 測った後に端末の時計が直されると、ずれは古くなる。検索の応答だけで測る
+  const clock = createServerClock();
+  const searchClient = createGithubClient(settings.pat, clock);
   const [searchedNodes, workflowResults] = await Promise.all([
-    fetchUpdatedIssuesAndPullRequests(client, settings.repos, lastCheckedAt),
+    fetchUpdatedIssuesAndPullRequests(searchClient, settings.repos, lastCheckedAt),
     Promise.allSettled(settings.workflows.map((workflow) => fetchLatestWorkflowRun(workflow, settings.pat))),
   ]);
   for (const result of workflowResults) {

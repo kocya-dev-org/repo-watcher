@@ -38,7 +38,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 `p` の SHA-256 を 16 進の小文字で表した文字列である。`local.viewerLoginPatKey` に入り、閲覧者のキャッシュが今の PAT のものかを調べるために使う。
 
-- **根拠**: `src/background/security.ts:114-121`(buildPatCacheKey)、`src/background/watchCycle.ts:319-350`(ensureViewerLogin)
+- **根拠**: `src/background/security.ts:114-121`(buildPatCacheKey)、`src/background/watchCycle.ts:321-352`(ensureViewerLogin)
 
 <a id="cr-d04"></a>
 
@@ -75,8 +75,8 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 | 場所 | 契機 | 根拠 |
 | --- | --- | --- |
-| background | 監視サイクルの設定読み込み | `src/background/watchCycle.ts:272-274`(loadSettings) |
-| 設定画面 | 画面を開いたとき、保存の後、削除の後。値は捨て、`none` でないかだけを使う | `src/options/optionsApp.tsx:107`(loadPatStatus)、`src/shared/patStorage.ts:146-149`(hasReadablePat) |
+| background | 監視サイクルの設定読み込み | `src/background/watchCycle.ts:274-276`(loadSettings) |
+| 設定画面 | 画面を開いたとき、保存の後、削除の後。値は捨て、`none` でないかだけを使う | `src/options/optionsApp.tsx:128`(loadPatStatus)、`src/shared/patStorage.ts:146-149`(hasReadablePat) |
 | 設定画面 | ワークフロー設定ダイアログを開いたとき | `src/options/WorkflowDialog.tsx:34`(loadDecryptedPat) |
 
 - どの場所でも、読み出しに続いて [CR-T06](#cr-t06) または [CR-T07](#cr-t07) の書き込みが起こりうる。状態の確認だけのつもりの呼び出しも例外ではない。
@@ -121,7 +121,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 - background が popup に返す例外の文面には、これを適用する。
 - 設定画面が `console.error` に出す例外には適用しない。
-- **根拠**: `src/background/security.ts:200-257`(sanitizeGraphQLErrors、sanitizeError)、`src/background/watchCycle.ts:225-232`(toErrorMessage)、`src/options/optionsApp.tsx:196-197`(handleSubmit の catch)、`src/options/optionsApp.tsx:221-222`(handleClearPat の catch)
+- **根拠**: `src/background/security.ts:200-257`(sanitizeGraphQLErrors、sanitizeError)、`src/background/watchCycle.ts:227-234`(toErrorMessage)、`src/options/optionsApp.tsx:231-232`(handleSubmit の catch)、`src/options/optionsApp.tsx:256-257`(handleClearPat の catch)
 
 ## 2. 前提
 
@@ -303,7 +303,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 拡張が `sync` と `local` に書く値に、平文の PAT は含まれない。
 
 - **判定**: 成立
-- **理由**: PAT を保存する経路は [CR-T03](#cr-t03)、[CR-T06](#cr-t06)、[CR-T09](#cr-t09) だけで、書くのは `Enc` の結果である。設定画面が `sync` に書く項目に PAT は含まれない(`src/options/optionsApp.tsx:162-204`(handleSubmit))。
+- **理由**: PAT を保存する経路は [CR-T03](#cr-t03)、[CR-T06](#cr-t06)、[CR-T09](#cr-t09) だけで、書くのは `Enc` の結果である。設定画面が `sync` に書く項目に PAT は含まれない(`src/options/optionsApp.tsx:195-239`(handleSubmit))。
 - **限界**: 鍵の元になる `cur` と `prev` は、暗号文と同じ `local` に平文で入る。`local` を読める相手は PAT を復号できるので、この性質は PAT の秘密を守ることを意味しない。
 
 <a id="cr-i07"></a>

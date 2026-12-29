@@ -88,7 +88,7 @@
 | <a id="st-v09"></a>ST-V09 | `sync.autoRemoveExpired`        | `Bool`          | 真     | 設定画面   |
 | <a id="st-v10"></a>ST-V10 | `sync.expiredRetentionDays`     | `Number`        | 30     | 設定画面   |
 
-- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:162-204`(handleSubmit)、`src/popup/App.tsx:570-583`(toggleScheduledWatchPause)
+- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:195-239`(handleSubmit)、`src/popup/App.tsx:571-584`(toggleScheduledWatchPause)
 
 ### 2.2 `chrome.storage.local`
 
@@ -110,7 +110,7 @@
 
 - `local.lastCheckedAt` は、次の検索の基準時刻である。最後に監視した時刻より 60 秒以上前になる([DT-D15](02-detection.md#dt-d15))。
 - `local.processedUpdates` は、`local.lastCheckedAt` より後の更新のうち、通知へ反映済みのものを、項目の ID と更新時刻の対応表で表す([DT-D14](02-detection.md#dt-d14))。
-- **根拠**: `src/shared/runtimeStorage.ts:26-35`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/shared/releaseCheck.ts:21-24`(LATEST_RELEASE_DEFAULTS)、`src/options/optionsApp.tsx:234-239`(handleResetLastCheckedAt)
+- **根拠**: `src/shared/runtimeStorage.ts:26-35`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/shared/releaseCheck.ts:21-24`(LATEST_RELEASE_DEFAULTS)、`src/options/optionsApp.tsx:269-274`(handleResetLastCheckedAt)
 
 ### 2.3 background のメモリ
 
@@ -122,7 +122,7 @@
 - `bg.cycle` は、コードの `runningWatchCycle`(実行中の Promise)と、サイクル内の処理位置をまとめて表した変数である。
 - `bg.runtimeState` はサイクルのたびに `local` から上書きされるため、独立した状態としての効果はない。
 - SW が止まると、どちらも初期値に戻る。
-- **根拠**: `src/background/watchCycle.ts:60-64`(RuntimeState)、`:95-106`(INITIAL_RUNTIME_STATE、runtimeState)、`:238-244`(hydrateRuntimeState)、`:684`(runningWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:60-64`(RuntimeState)、`:95-106`(INITIAL_RUNTIME_STATE、runtimeState)、`:240-246`(hydrateRuntimeState)、`:694`(runningWatchCycle)
 
 ### 2.4 popup のメモリ
 
@@ -136,7 +136,7 @@
 | <a id="st-v28"></a>ST-V28 | `popup.filter`        | `{ notifyDraftPr, notifyIssues, notifyAssignedIssuesOnly }` | `{ 真, 真, 偽 }` | 通知の絞り込み設定の写し       |
 
 - popup は `local` の変更を監視しない。通知と実行結果の写しが更新されるのは [NS-T01](03-notification-store.md#ns-t01) のとき、`popup.filter` の写しはこれに加えて `sync` が変わったとき([PU-T04](07-popup.md#pu-t04))である。
-- **根拠**: `src/popup/App.tsx:285-912`(App)、`:345-354`(reloadPopupState)、`:358-362`(handleStorageChanged)
+- **根拠**: `src/popup/App.tsx:285-913`(App)、`:345-354`(reloadPopupState)、`:358-362`(handleStorageChanged)
 
 ### 2.5 Chrome が持つ状態
 
@@ -145,7 +145,7 @@
 | <a id="st-v29"></a>ST-V29 | `chrome.alarm`     | `{ periodInMinutes: Number }?` | `none` | 名前が `repo-watcher-watch` の周期アラーム |
 | <a id="st-v30"></a>ST-V30 | `chrome.badgeText` | `String`                       | `""`   | アイコンに表示中のバッジの文字列           |
 
-- **根拠**: `src/background/watchCycle.ts:90`(WATCH_ALARM_NAME)、`:705-715`(setupAlarms)、`src/shared/notificationStore.ts:54-59`(setBadge)
+- **根拠**: `src/background/watchCycle.ts:90`(WATCH_ALARM_NAME)、`:715-725`(setupAlarms)、`src/shared/notificationStore.ts:54-59`(setBadge)
 
 ## 3. 読み込み時の正規化
 

@@ -157,6 +157,14 @@
     "message": "Réinitialiser",
     "description": "Reset last checked button"
   },
+  "load_error": {
+    "message": "Échec du chargement des paramètres",
+    "description": "Settings load error message"
+  },
+  "load_retry": {
+    "message": "Réessayer",
+    "description": "Button to reload the settings"
+  },
   "save_submit": {
     "message": "Enregistrer",
     "description": "Save button"

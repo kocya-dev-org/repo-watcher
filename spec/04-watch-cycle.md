@@ -36,7 +36,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 ```
 
 - どの段階からも、SW の停止([WC-T17](#wc-t17))で `idle` に戻る。
-- **根拠**: `src/background/watchCycle.ts:609-681`(runWatchCycle)、`:502-546`(persistWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:617-691`(runWatchCycle)、`:510-554`(persistWatchCycle)
 
 <a id="wc-d03"></a>
 
@@ -50,7 +50,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 
 - 型には `paused` もあるが、返す処理はない。
 - 伏せ字の規則は [CR-D08](05-credentials.md#cr-d08) による。トークンらしき文字列を `[REDACTED]` に替える。
-- **根拠**: `src/background/watchCycle.ts:66-76`(WatchCycleResult)、`:225-232`(toErrorMessage)、`src/background/eventListeners.ts:109-136`、`src/background/security.ts:180-193`(redactSensitiveText)
+- **根拠**: `src/background/watchCycle.ts:66-76`(WatchCycleResult)、`:227-234`(toErrorMessage)、`src/background/eventListeners.ts:109-136`、`src/background/security.ts:180-193`(redactSensitiveText)
 
 ## 2. サイクルの外の遷移
 
@@ -63,7 +63,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事後条件**: `chrome.alarm' = { periodInMinutes: max(MIN_INTERVAL, sync.intervalMinutes) }`。最初の発火は、設定した時点から 1 周期後である([EX-A10](09-external.md#ex-a10))
 - **不変**: ほかすべて。監視サイクルは始まらない
 - **補足**: 設定の読み取り、アラームの消去、作成は別々のステップである。消去と作成の間に SW が止まると、アラームがない状態が残りうる。
-- **根拠**: `src/background/watchCycle.ts:705-715`(setupAlarms)、`src/background/eventListeners.ts:33-35`
+- **根拠**: `src/background/watchCycle.ts:715-725`(setupAlarms)、`src/background/eventListeners.ts:33-35`
 
 <a id="wc-t02"></a>
 
@@ -76,7 +76,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **失敗時**: `local` は変わらず、コンソールにエラーを出す
 - **補足 1**: SW の起動時には、これと並行して最新版の確認([EX-T01](09-external.md#ex-t01))も始まる。
 - **補足 2**: ブラウザの起動時には、PAT の再暗号化も並行して始まる。`05-credentials.md` で定める。
-- **根拠**: `src/background/watchCycle.ts:722-728`(restoreBadge)、`src/background/index.ts:16-18`
+- **根拠**: `src/background/watchCycle.ts:732-738`(restoreBadge)、`src/background/index.ts:16-18`
 
 <a id="wc-t03"></a>
 
@@ -90,7 +90,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
   - 偽で `bg.cycle ≠ idle` なら、実行中のサイクルの結果を待つだけで、新しいサイクルは始めない
 - **不変**: ほかすべて
 - **補足**: 一時停止は、読み取った時点の値で判断する。サイクルが始まった後に一時停止しても、そのサイクルは最後まで進む。
-- **根拠**: `src/background/eventListeners.ts:89-106`、`src/background/watchCycle.ts:305-308`(isScheduledWatchPaused)、`:690-698`(runWatchCycleOnce)
+- **根拠**: `src/background/eventListeners.ts:89-106`、`src/background/watchCycle.ts:307-310`(isScheduledWatchPaused)、`:700-708`(runWatchCycleOnce)
 
 <a id="wc-t04"></a>
 
@@ -134,7 +134,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **失敗時**: `local` は変わらず、コンソールにエラーを出す
 - **補足 1**: リポジトリは、大文字と小文字を区別せずに比べる。
 - **補足 2**: 「設定にないもの」ではなく「設定から外されたもの」を取り除く。GitHub でリポジトリの名前が変わると、通知の名前と設定の名前が食い違うためである。
-- **根拠**: `src/background/watchCycle.ts:597-599`(applySettingsChange)、`:558-576`(excludeUnwatched)、`:587-590`(listRemovedKeys)
+- **根拠**: `src/background/watchCycle.ts:605-607`(applySettingsChange)、`:566-584`(excludeUnwatched)、`:595-598`(listRemovedKeys)
 
 ## 3. サイクルの中の遷移
 
@@ -149,7 +149,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
   - 両方そろえば `bg.cycle' = baseline`、`ctx.settings' = sync`(`workflows` は、`sync.repos` にあるリポジトリのものだけに絞る)、`ctx.pat' = PAT`
   - どちらかが欠ければ `bg.cycle' = idle`。結果は `skipped` で、欠けたものを並べた文を付ける
 - **不変**: ほかすべて。GitHub との通信はない。ただし、どちらに分かれる場合も、PAT の読み出しが `local.encryptedPat` を書き換えることがある(`05-credentials.md` の CR-D05、CR-T06、CR-T07)
-- **根拠**: `src/background/watchCycle.ts:252-263`(getIncompleteSettingsError)、`:272-299`(loadSettings)
+- **根拠**: `src/background/watchCycle.ts:254-265`(getIncompleteSettingsError)、`:274-301`(loadSettings)
 
 <a id="wc-t07"></a>
 
@@ -164,7 +164,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **不変**: ほかすべて
 - **失敗時**: `local.lastCheckedAt` が日時として読めない文字列なら例外になり、[WC-T16](#wc-t16) へ進む。拡張自身はそのような値を書かない
 - **補足**: 設定画面で `lastCheckedAt` を消した後の基準時刻も、今日の 0:00 になる。前回の監視が昨日以前だった場合は、消すと範囲が狭まり、その間の更新は調べられない。
-- **根拠**: `src/background/watchCycle.ts:414-418`(getTodayMidnight)、`:426-429`(resolveLastCheckedAt)、`:238-244`(hydrateRuntimeState)
+- **根拠**: `src/background/watchCycle.ts:416-420`(getTodayMidnight)、`:428-431`(resolveLastCheckedAt)、`:240-246`(hydrateRuntimeState)
 
 <a id="wc-t08"></a>
 
@@ -178,7 +178,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **不変**: ほかすべて
 - **失敗時**: 問い合わせまたは保存に失敗すると [WC-T16](#wc-t16) へ進む
 - **補足**: 同じ PAT を使う間は問い合わせ直さない。ログイン名を変えた場合、PAT を入れ替えるまで古い名前で判定する。
-- **根拠**: `src/background/watchCycle.ts:319-350`(ensureViewerLogin)、`src/background/security.ts:114-121`(buildPatCacheKey)
+- **根拠**: `src/background/watchCycle.ts:321-352`(ensureViewerLogin)、`src/background/security.ts:114-121`(buildPatCacheKey)
 
 <a id="wc-t09"></a>
 
@@ -200,7 +200,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **不変**: ほかすべて
 - **失敗時**: 検索のどちらかが失敗すると [WC-T16](#wc-t16) へ進む。ワークフローの取得の失敗はサイクルを止めない
 - **補足**: 100 件を超えた分は取得しない(仕様。[KG-04](90-known-gaps.md#kg-04))。サイクルは成功として進むので、その項目は、再び更新されるまで検知されない
-- **根拠**: `src/background/watchCycle.ts:438-453`(fetchUpdatedIssuesAndPullRequests)、`:609-681`(runWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:440-455`(fetchUpdatedIssuesAndPullRequests)、`:617-691`(runWatchCycle)
 
 <a id="wc-t10"></a>
 
@@ -209,8 +209,8 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事前条件**: `bg.cycle = detect`
 - **事後条件**: `N₀ = unprocessed(ctx.nodes, ctx.processed)`([DT-D14](02-detection.md#dt-d14))とする。`N₀` に更新された PR があれば、そのレビュースレッドを 1 回で問い合わせて `threads` とする。`ctx.detected' = detect(N₀, threads, ctx.T, ctx.viewer, ctx.D)`([DT-D13](02-detection.md#dt-d13))、`bg.cycle' = list`
 - **不変**: ほかすべて
-- **失敗時**: 問い合わせに失敗すると [WC-T16](#wc-t16) へ進む。項目ごとのエラーだけなら、得られた PR の結果で続ける([EX-A05](09-external.md#ex-a05))
-- **根拠**: `src/background/watchCycle.ts:464-483`(detectThreadNotifications)、`:193-218`(queryNodes)、`:609-681`(runWatchCycle)
+- **失敗時**: 問い合わせに失敗すると [WC-T16](#wc-t16) へ進む。項目ごとのエラーだけなら、`type` による。`NOT_FOUND` と `FORBIDDEN` は、待っても調べられないので、その PR を除いて続ける。ほかの値が 1 つでもあれば失敗とし、次のサイクルで調べ直す([EX-A05](09-external.md#ex-a05))
+- **根拠**: `src/background/watchCycle.ts:469-491`(detectThreadNotifications)、`:193-220`(queryNodes)、`:617-691`(runWatchCycle)
 
 <a id="wc-t11"></a>
 
@@ -220,7 +220,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事後条件**: `local` を読み、`ctx.ids'` を、`local.notifications` と `ctx.detected` の `sourceNodeId` の集合とする。`bg.cycle' = status`
 - **不変**: ほかすべて
 - **補足**: 統合はここでは行わない。通信している間に popup などが状態を変えうるので、[WC-T13](#wc-t13) で最新の状態に対して行う。
-- **根拠**: `src/background/watchCycle.ts:502-546`(persistWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:510-554`(persistWatchCycle)
 
 <a id="wc-t12"></a>
 
@@ -230,7 +230,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事後条件**: `ctx.ids` を 50 件ずつ順に問い合わせ、結果を `ctx.L'`([NS の 4 章](03-notification-store.md#4-項目の最新状態の反映))とする。対象がなければ問い合わせない。`bg.cycle' = save`
 - **不変**: ほかすべて
 - **失敗時**: 問い合わせに失敗すると [WC-T16](#wc-t16) へ進む。項目ごとのエラーと `null` では失敗しない([EX-A05](09-external.md#ex-a05))
-- **根拠**: `src/background/watchCycle.ts:360-408`(fetchLatestNotificationStatus)、`:193-218`(queryNodes)
+- **根拠**: `src/background/watchCycle.ts:362-410`(fetchLatestNotificationStatus)、`:193-220`(queryNodes)
 
 <a id="wc-t13"></a>
 
@@ -250,7 +250,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **不変**: ほかすべて
 - **失敗時**: 読み書きに失敗すると [WC-T16](#wc-t16) へ進む。基準時刻も進まないので、次のサイクルで検知し直す
 - **補足**: 実行中に設定画面で `lastCheckedAt` を消しても、この書き込みで上書きされる。
-- **根拠**: `src/background/watchCycle.ts:502-546`(persistWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:510-554`(persistWatchCycle)
 
 `WC-T14` と `WC-T15` は欠番とする。バッジの表示と基準時刻の保存は、[WC-T13](#wc-t13) に含まれる。
 
@@ -263,7 +263,7 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事後条件**: `bg.cycle' = idle`。作業用の値はすべて捨てる
 - **不変**: ほかすべて。WC-T08 がすでに保存したログイン名は残る
 - **補足**: 自動の再試行はない。次のアラームか手動更新で、同じ `T` から調べ直す。アラームによるサイクルの失敗は、コンソールに出るだけで画面には出ない。
-- **根拠**: `src/background/watchCycle.ts:690-698`(runWatchCycleOnce)、`src/background/eventListeners.ts:103-105`、`:126-133`
+- **根拠**: `src/background/watchCycle.ts:700-708`(runWatchCycleOnce)、`src/background/eventListeners.ts:103-105`、`:126-133`
 
 <a id="wc-t17"></a>
 

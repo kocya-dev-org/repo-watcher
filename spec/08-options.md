@@ -16,9 +16,10 @@
 | <a id="op-v06"></a>OP-V06 | `options.lastCheckedAt` | `String?` | `none` | `local.lastCheckedAt` の写し |
 | <a id="op-v07"></a>OP-V07 | `options.repoDialog` | `Seq<{ text: String, color: String }>?` | `none` | リポジトリ設定ダイアログの行。`none` なら閉じている。入力の誤りを知らせる文も持つ |
 | <a id="op-v09"></a>OP-V09 | `options.loaded` | [OP-D01](#op-d01) から `pat` を除いたもの`?` | `none` | 画面に読み込んだ時点の設定。`none` の間は保存できない |
+| <a id="op-v10"></a>OP-V10 | `options.loadError` | `Bool` | 偽 | 設定の読み込みに失敗した |
 | <a id="op-v08"></a>OP-V08 | `options.workflowDialog` | [OP-D04](#op-d04)`?` | `none` | ワークフロー設定ダイアログ。`none` なら閉じている |
 
-- **根拠**: `src/options/optionsApp.tsx:94-464`(OptionsApp)、`src/options/RepositoryDialog.tsx:27-32`、`src/options/WorkflowDialog.tsx:21-200`(WorkflowDialog)
+- **根拠**: `src/options/optionsApp.tsx:114-509`(OptionsApp)、`src/options/RepositoryDialog.tsx:27-32`、`src/options/WorkflowDialog.tsx:21-195`(WorkflowDialog)
 
 ## 2. 定義
 
@@ -90,7 +91,7 @@
 
 コードでは `phase` を `loading` と `error` の 2 つの変数で表す。
 
-- **根拠**: `src/options/WorkflowDialog.tsx:21-200`(WorkflowDialog)
+- **根拠**: `src/options/WorkflowDialog.tsx:21-195`(WorkflowDialog)
 
 <a id="op-d05"></a>
 
@@ -103,7 +104,7 @@
 
 自動削除を外すと日数の入力欄が無効になり、検査の対象から外れる。
 
-- **根拠**: `src/options/optionsApp.tsx:401-408`(MIN_INTERVAL_MINUTES)、`src/options/optionsApp.tsx:357-365`(expiredRetentionDays)、[OP-A01](#op-a01)
+- **根拠**: `src/options/optionsApp.tsx:436-443`(MIN_INTERVAL_MINUTES)、`src/options/optionsApp.tsx:392-400`(expiredRetentionDays)、[OP-A01](#op-a01)
 
 ## 3. 前提
 
@@ -113,7 +114,7 @@
 
 `form` 要素に `noValidate` がないので、Chrome は `min` と既定の刻み幅 1 に合わない入力欄があると、送信のイベントを起こさず、入力欄に警告を出す。【実行】ビルドした設定画面を Chromium で開き、間隔 10、間隔 15.5、日数 −5 では保存されず、間隔 20 では保存されることを確かめた。
 
-- **根拠**: `src/options/optionsApp.tsx:252`(onSubmit)
+- **根拠**: `src/options/optionsApp.tsx:287`(onSubmit)
 
 ## 4. 遷移
 
@@ -129,17 +130,18 @@
 - **事前条件**: なし
 - **事後条件**: `options.*` がすべて初期値になる。[OP-T02](#op-t02)、[OP-T03](#op-t03)、[OP-T04](#op-t04) を始める
 - **不変**: `sync.*`、`local.*`、`chrome.*`
-- **根拠**: `src/options/optionsApp.tsx:120-145`(useEffect)、`public/manifest.json:13`(options_page)
+- **根拠**: `src/options/optionsApp.tsx:151-178`(useEffect)、`public/manifest.json:13`(options_page)
 
 <a id="op-t02"></a>
 
 ### OP-T02 設定を読み込む
 
-- **契機**: [OP-T01](#op-t01)
+- **契機**: [OP-T01](#op-t01)、または `options.loadError = 真` のときに出る再試行のボタンを押す
 - **事前条件**: なし
-- **事後条件**: `options.loaded'` は、`sync` を [ST-D06](01-state.md#st-d06) に従って正規化した値。`options.form'` も、`pat` を除いて同じ値
+- **事後条件**: `options.loaded'` は、`sync` を [ST-D06](01-state.md#st-d06) に従って正規化した値。`options.form'` も、`pat` を除いて同じ値。`options.loadError' = 偽`
 - **不変**: ほかすべて。`options.form.pat` も変わらない
-- **根拠**: `src/options/optionsApp.tsx:57-60`(loadEditableSettings)、`:94-464`(OptionsApp)
+- **失敗時**: 読み込みに失敗すると `options.loadError' = 真` とし、失敗の文と再試行のボタンを出す。`options.loaded = none` のままなので、保存できない
+- **根拠**: `src/options/optionsApp.tsx:77-80`(loadEditableSettings)、`:142-152`(loadForm)、`:114-509`(OptionsApp)
 - **補足**: 読み込みが終わる前の入力は、PAT を除いて上書きされる。この後に `sync` が変わっても、`options.form` は保存するまで変わらない
 
 <a id="op-t03"></a>
@@ -150,7 +152,7 @@
 - **事前条件**: なし
 - **事後条件**: PAT の読み出し([CR-D05](05-credentials.md#cr-d05))を行い、`options.hasSavedPat' ⇔` 結果の値 `≠ none`
 - **不変**: ほかすべて。ただし [CR-T06](05-credentials.md#cr-t06) または [CR-T07](05-credentials.md#cr-t07) が起こりうる
-- **根拠**: `src/options/optionsApp.tsx:123-127`(loadPatStatus)
+- **根拠**: `src/options/optionsApp.tsx:157-161`(loadPatStatus)
 
 <a id="op-t04"></a>
 
@@ -160,8 +162,8 @@
 - **事前条件**: なし
 - **事後条件**: `options.lastCheckedAt' = local.lastCheckedAt`
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:113-118`(loadLastCheckedAt)、`src/options/optionsApp.tsx:129-133`(setLastCheckedAt)
-- **補足**: 1 回だけ読む。表示は端末の時間帯の `YYYY/MM/DD HH:mm:ss` で、`none` または日時として読めない値なら「未設定」とする(`src/options/optionsApp.tsx:70-85`(formatLastCheckedAt))
+- **根拠**: `src/options/optionsApp.tsx:134-139`(loadLastCheckedAt)、`src/options/optionsApp.tsx:163-167`(setLastCheckedAt)
+- **補足**: 1 回だけ読む。表示は端末の時間帯の `YYYY/MM/DD HH:mm:ss` で、`none` または日時として読めない値なら「未設定」とする(`src/options/optionsApp.tsx:90-105`(formatLastCheckedAt))
 
 ### 4.2 編集
 
@@ -171,13 +173,13 @@
 
 | 操作 | `options.form` の変化 | 根拠 |
 | --- | --- | --- |
-| PAT を入力 | `pat' = 入力値` | `src/options/optionsApp.tsx:277-283`(pat) |
-| `notifyDraftPr` `autoRemoveClosed` `autoRemoveExpired` を切り替え | その項目だけが変わる | `src/options/optionsApp.tsx:303-319`(notifyDraftPr、autoRemoveClosed)、`src/options/optionsApp.tsx:348-355`(autoRemoveExpired) |
-| `notifyIssues` を入れる | `notifyIssues' = 真` | `src/options/optionsApp.tsx:322-332`(notifyIssues) |
+| PAT を入力 | `pat' = 入力値` | `src/options/optionsApp.tsx:312-318`(pat) |
+| `notifyDraftPr` `autoRemoveClosed` `autoRemoveExpired` を切り替え | その項目だけが変わる | `src/options/optionsApp.tsx:338-354`(notifyDraftPr、autoRemoveClosed)、`src/options/optionsApp.tsx:383-390`(autoRemoveExpired) |
+| `notifyIssues` を入れる | `notifyIssues' = 真` | `src/options/optionsApp.tsx:357-367`(notifyIssues) |
 | `notifyIssues` を外す | `notifyIssues' = 偽`、`notifyAssignedIssuesOnly' = 偽` | 同上 |
-| `notifyAssignedIssuesOnly` を切り替え。`notifyIssues = 真` の場合だけ | その項目だけが変わる | `src/options/optionsApp.tsx:336-342`(notifyAssignedIssuesOnly) |
-| 間隔を入力 | `intervalMinutes' = Number(入力値)`。0、空、数でなければ 1 | `src/options/optionsApp.tsx:401-408`(intervalMinutes) |
-| 日数を入力。`autoRemoveExpired = 真` の場合だけ | `expiredRetentionDays' = Number(入力値)`。0、空、数でなければ 1 | `src/options/optionsApp.tsx:357-365`(expiredRetentionDays) |
+| `notifyAssignedIssuesOnly` を切り替え。`notifyIssues = 真` の場合だけ | その項目だけが変わる | `src/options/optionsApp.tsx:371-377`(notifyAssignedIssuesOnly) |
+| 間隔を入力 | `intervalMinutes' = Number(入力値)`。0、空、数でなければ 1 | `src/options/optionsApp.tsx:436-443`(intervalMinutes) |
+| 日数を入力。`autoRemoveExpired = 真` の場合だけ | `expiredRetentionDays' = Number(入力値)`。0、空、数でなければ 1 | `src/options/optionsApp.tsx:392-400`(expiredRetentionDays) |
 
 - **事前条件**: 表に書いたもののほかはない。`options.isSaving = 真` でも編集できる
 - **不変**: ほかすべて
@@ -204,7 +206,7 @@
 - **事前条件**: `options.isSaving = 偽 ∧ options.loaded ≠ none ∧ formValid(options.form)`
 - **事後条件**: `options.isSaving' = 真`、`options.saveMessage' = none`、`options.saveError' = none`
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:162-204`(handleSubmit)、`:434-447`
+- **根拠**: `src/options/optionsApp.tsx:195-239`(handleSubmit)、`:469-492`
 
 <a id="op-t08"></a>
 
@@ -214,12 +216,12 @@
 - **事前条件**: `options.isSaving = 真`
 - **事後条件**: 次の順に行う。1 と 3 の間にほかの遷移が割り込める
   1. `sync` を読み直して `cur` とする
-  2. `next` を、`cur` に、`toSync(f)` のうち `options.loaded` と値が違う項目を重ねたものとする。`next.workflows` から、`next.repos` にないリポジトリのものを除く
+  2. `next` を、`cur` に、`toSync(f)` のうち `options.loaded` と値が違う項目を重ねたものとする。`next.notifyIssues = 偽` なら `next.notifyAssignedIssuesOnly = 偽` とする。`next.workflows` から、`next.repos` にないリポジトリのものを除く
   3. `next` のうち `cur` と値が違う項目だけを、1 回の書き込みで `sync` に入れる。なければ書かない
-  4. `options.loaded' = next`、`options.form'` は、`pat` を除いて `next`
+  4. `options.loaded' = next`、`options.form'` は、`pat` と、保存を始めた後に編集された項目を除いて `next`。編集された項目は、次に保存するときに書く
 - **不変**: ほかすべて。`sync.isWatchPaused` は変わらない
 - **失敗時**: 書き込みに失敗すると `sync` は変わらず、[OP-T11](#op-t11) へ進む。例えば、1 項目の上限 8,192 バイトを超える場合である
-- **根拠**: `src/options/optionsApp.tsx:162-204`(handleSubmit)、`:45-51`(pickChangedSettings)、`:57-60`(loadEditableSettings)
+- **根拠**: `src/options/optionsApp.tsx:195-239`(handleSubmit)、`:45-51`(pickChangedSettings)、`:60-71`(pickUneditedSettings)、`:77-80`(loadEditableSettings)
 - **補足 1**: 比べるのは項目ごとである。`repos` と `workflows` は列の全体で 1 項目なので、2 つの画面で別々のリポジトリを加えると、後から保存した列だけが残る。
 - **補足 2**: `sync` が変わると、background がアラームやバッジを更新し([WC-T04](04-watch-cycle.md#wc-t04))、開いている popup が設定を読み直す([PU-T04](07-popup.md#pu-t04))
 
@@ -231,7 +233,7 @@
 - **事前条件**: `f.pat` の前後の空白を除いた文字列 `p` が空でない
 - **事後条件**: `p` を渡して [CR-T01](05-credentials.md#cr-t01) から [CR-T03](05-credentials.md#cr-t03) を行う
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:162-204`(handleSubmit)
+- **根拠**: `src/options/optionsApp.tsx:195-239`(handleSubmit)
 - **補足**: `p` が空なら飛ばし、保存済みの PAT はそのまま残る
 
 <a id="op-t10"></a>
@@ -240,9 +242,9 @@
 
 - **契機**: [OP-T08](#op-t08) または [OP-T09](#op-t09) の後
 - **事前条件**: `options.isSaving = 真`
-- **事後条件**: [OP-T03](#op-t03) と同じ方法で `options.hasSavedPat` を更新した後、`options.form.pat' = ""`、`options.saveMessage' = 保存の成功`、`options.isSaving' = 偽`。2 秒後に `options.saveMessage' = none`
+- **事後条件**: [OP-T03](#op-t03) と同じ方法で `options.hasSavedPat` を更新した後、保存を始めた後に `pat` が編集されていなければ `options.form.pat' = ""`。`options.saveMessage' = 保存の成功`、`options.isSaving' = 偽`。2 秒後に `options.saveMessage' = none`
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:192-195`(setSaveMessage)、`src/options/optionsApp.tsx:200-202`(setIsSaving)
+- **根拠**: `src/options/optionsApp.tsx:227-230`(setSaveMessage)、`src/options/optionsApp.tsx:235-237`(setIsSaving)
 
 <a id="op-t11"></a>
 
@@ -252,7 +254,7 @@
 - **事前条件**: `options.isSaving = 真`
 - **事後条件**: `options.saveError' = 保存の失敗`、`options.isSaving' = 偽`。4 秒後に `options.saveError' = none`
 - **不変**: ほかすべて。`options.form.pat` は残る。すでに終わった書き込みは戻さないので、[OP-T08](#op-t08) の後なら `sync` は新しい値のままである
-- **根拠**: `src/options/optionsApp.tsx:196-202`(setSaveError)
+- **根拠**: `src/options/optionsApp.tsx:231-237`(setSaveError)
 
 ### 4.4 PAT の削除
 
@@ -264,7 +266,7 @@
 - **事前条件**: `options.isSaving = 偽 ∧ options.hasSavedPat = 真`
 - **事後条件**: なし
 - **不変**: すべて
-- **根拠**: `src/options/optionsApp.tsx:206-210`(handleClearPat)
+- **根拠**: `src/options/optionsApp.tsx:241-245`(handleClearPat)
 
 <a id="op-t13"></a>
 
@@ -274,7 +276,7 @@
 - **事前条件**: `options.isSaving = 偽 ∧ options.hasSavedPat = 真`
 - **事後条件**: `options.isSaving' = 真`、`options.saveMessage' = none`、`options.saveError' = none`
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:206-214`(handleClearPat)、`src/options/optionsApp.tsx:285-290`(disabled)
+- **根拠**: `src/options/optionsApp.tsx:241-249`(handleClearPat)、`src/options/optionsApp.tsx:320-325`(disabled)
 
 <a id="op-t14"></a>
 
@@ -284,7 +286,7 @@
 - **事前条件**: `options.isSaving = 真`
 - **事後条件**: [CR-T04](05-credentials.md#cr-t04)
 - **不変**: ほかすべて。`sync.*` は変わらない
-- **根拠**: `src/options/optionsApp.tsx:206-229`(handleClearPat)
+- **根拠**: `src/options/optionsApp.tsx:241-264`(handleClearPat)
 
 <a id="op-t15"></a>
 
@@ -295,7 +297,7 @@
 - **事後条件**: [OP-T03](#op-t03) と同じ方法で `options.hasSavedPat` を更新した後、`options.form.pat' = ""`、`options.saveMessage' = 削除の成功`、`options.isSaving' = 偽`。2 秒後に `options.saveMessage' = none`
 - **不変**: ほかすべて
 - **失敗時**: 例外が起きると、`options.saveError' = 削除の失敗`、`options.isSaving' = 偽`。4 秒後に `options.saveError' = none`
-- **根拠**: `src/options/optionsApp.tsx:217-227`(setSaveMessage、setSaveError)
+- **根拠**: `src/options/optionsApp.tsx:252-262`(setSaveMessage、setSaveError)
 
 ### 4.5 最新取得日時のリセット
 
@@ -307,7 +309,7 @@
 - **事前条件**: `options.isSaving = 偽`
 - **事後条件**: `local.lastCheckedAt' = none`、続けて `options.lastCheckedAt' = none`
 - **不変**: ほかすべて。通知、既読 ID、バッジは変わらない
-- **根拠**: `src/options/optionsApp.tsx:234-239`(handleResetLastCheckedAt)
+- **根拠**: `src/options/optionsApp.tsx:269-274`(handleResetLastCheckedAt)
 - **補足**:
   - 確認は出ない。次の監視サイクルは、端末の時間帯で当日 0 時を基準時刻にする([WC-T07](04-watch-cycle.md#wc-t07))。
   - 監視サイクルの実行中に押すと、サイクルの最後に `local.lastCheckedAt` が書かれ、リセットは失われる。
@@ -322,7 +324,7 @@
 - **事前条件**: `options.repoDialog = none`
 - **事後条件**: `options.repoDialog'` は、`options.form.repos` の要素ごとに `{ text = owner + "/" + name, color = color ?? "#0969da" }` とした列
 - **不変**: ほかすべて
-- **根拠**: `src/options/RepositoryDialog.tsx:27-32`(editableRepos)、`src/options/optionsApp.tsx:374-377`(setIsRepositoryDialogOpen)
+- **根拠**: `src/options/RepositoryDialog.tsx:27-32`(editableRepos)、`src/options/optionsApp.tsx:409-412`(setIsRepositoryDialogOpen)
 
 <a id="op-t18"></a>
 
@@ -348,7 +350,7 @@
   - 誤りがなければ、`options.form.repos'` はその列、`options.repoDialog' = none`
   - 誤りがあれば、ダイアログを閉じず、誤りをすべて表示する。`options.form` は変わらない
 - **不変**: ほかすべて。`options.form.workflows` も変わらない。外したリポジトリのワークフローは、保存するときに除く([OP-T08](#op-t08))
-- **根拠**: `src/options/RepositoryDialog.tsx:39-66`(handleOk)、`src/options/optionsApp.tsx:442`
+- **根拠**: `src/options/RepositoryDialog.tsx:39-66`(handleOk)、`src/options/optionsApp.tsx:487`
 
 <a id="op-t20"></a>
 
@@ -358,7 +360,7 @@
 - **事前条件**: `options.repoDialog ≠ none`
 - **事後条件**: `options.repoDialog' = none`
 - **不変**: ほかすべて
-- **根拠**: `src/options/optionsApp.tsx:448`(onCancel)
+- **根拠**: `src/options/optionsApp.tsx:493`(onCancel)
 
 ### 4.7 ワークフロー設定ダイアログ
 
@@ -370,7 +372,7 @@
 - **事前条件**: `options.workflowDialog = none`
 - **事後条件**: `options.workflowDialog'` は [OP-D04](#op-d04) の開いたときの値。PAT を読み出し([CR-D05](05-credentials.md#cr-d05))、読めたら `options.form.repos` の全要素について [WF-D06](06-workflows.md#wf-d06) を並行に行う
 - **不変**: ほかすべて。ただし [CR-T06](05-credentials.md#cr-t06) または [CR-T07](05-credentials.md#cr-t07) が起こりうる
-- **根拠**: `src/options/WorkflowDialog.tsx:21-200`(WorkflowDialog)
+- **根拠**: `src/options/WorkflowDialog.tsx:21-195`(WorkflowDialog)
 - **補足**: 使うのは保存済みの PAT である。入力欄に入れただけの PAT は使わない。リポジトリは、保存前の編集を含む
 
 <a id="op-t22"></a>
@@ -384,7 +386,7 @@
   - `available'` は、成功した結果を `options.form.repos` の順につないだ列
   - `selected' = [w ∈ selected : (∃ a ∈ available' : wkey(a) = wkey(w)) ∨ w のリポジトリ ∈ failed']`
 - **不変**: ほかすべて。`options.form.workflows` はまだ変わらない
-- **根拠**: `src/options/WorkflowDialog.tsx:21-200`(WorkflowDialog)
+- **根拠**: `src/options/WorkflowDialog.tsx:21-195`(WorkflowDialog)
 - **補足 1**: 失敗したリポジトリの見出しの下には、取得に失敗したという文を表示する。そのリポジトリの選択は変えられず、そのまま残る。
 - **補足 2**: 監視対象でなくなったリポジトリのワークフローは、ここで選択から外れる。一覧は 1 リポジトリにつき 100 件までなので、それより後ろのワークフローも選択から外れる
 
@@ -396,7 +398,7 @@
 - **事前条件**: `options.workflowDialog.phase = loading`
 - **事後条件**: `phase' = error`。PAT を読めないという文を表示する。保存領域の読み取りに失敗した場合は、取得に失敗したという文にする
 - **不変**: ほかすべて
-- **根拠**: `src/options/WorkflowDialog.tsx:21-200`(WorkflowDialog)
+- **根拠**: `src/options/WorkflowDialog.tsx:21-195`(WorkflowDialog)
 
 <a id="op-t24"></a>
 
@@ -419,7 +421,7 @@
 - **事前条件**: `options.workflowDialog.phase = ready`
 - **事後条件**: `options.form.workflows' = options.workflowDialog.selected`、`options.workflowDialog' = none`
 - **不変**: ほかすべて
-- **根拠**: `src/options/WorkflowDialog.tsx:188-193`(onOk)、`src/options/optionsApp.tsx:455-458`(handleChange)
+- **根拠**: `src/options/WorkflowDialog.tsx:183-188`(onOk)、`src/options/optionsApp.tsx:500-503`(handleChange)
 
 <a id="op-t26"></a>
 
@@ -429,7 +431,7 @@
 - **事前条件**: `options.workflowDialog ≠ none`。`phase` は問わない
 - **事後条件**: `options.workflowDialog' = none`。取得の途中なら、結果は届いても使わない
 - **不変**: ほかすべて
-- **根拠**: `src/options/WorkflowDialog.tsx:64-66`(active)、`src/options/optionsApp.tsx:459`(onCancel)
+- **根拠**: `src/options/WorkflowDialog.tsx:64-66`(active)、`src/options/optionsApp.tsx:504`(onCancel)
 
 ## 5. 不変条件と性質
 
@@ -449,7 +451,7 @@
 `sync.notifyAssignedIssuesOnly = 真 ⇒ sync.notifyIssues = 真`
 
 - **判定**: 成立
-- **理由**: `sync` のこの 2 項目を書くのは [OP-T08](#op-t08) だけで、[OP-D02](#op-d02) が論理積を取る。
+- **理由**: `sync` のこの 2 項目を書くのは [OP-T08](#op-t08) だけで、ほかの画面が書いた値と重ねた後に論理積を取る。
 
 <a id="op-i03"></a>
 
@@ -483,7 +485,7 @@
 ### OP-I06 保存で変わるのは、利用者が編集した項目だけである
 
 - **判定**: 条件つき成立。[OP-T08](#op-t08) の読み直しから書き込みまでの間に、ほかの画面や端末が同じ項目を変えないことを前提とする
-- **理由**: [OP-T08](#op-t08) は、画面で変えた項目だけを書く。ただし、リポジトリを外すと、そのワークフローも `workflows` から除く。
+- **理由**: [OP-T08](#op-t08) は、画面で変えた項目だけを書く。ただし、リポジトリを外すとそのワークフローを `workflows` から除き、`notifyIssues` を偽にすると `notifyAssignedIssuesOnly` も偽にする。
 
 <a id="op-i07"></a>
 

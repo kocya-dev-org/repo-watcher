@@ -86,7 +86,7 @@
 
 - 取得は全要素について並行に行い、すべての結果がそろうまで待つ。Issue と PR の検索とも並行に進む。
 - `fail` は監視サイクルの成否に影響しない。記録は debug ビルドのログだけで、利用者には知らせない。前回の結果が残っていることも、画面からは分からない。
-- **根拠**: `src/background/watchCycle.ts:502-546`(persistWatchCycle)、`:272-299`(loadSettings)、`src/background/logging.ts:2-12`(DEBUG_LOG_ENABLED)
+- **根拠**: `src/background/watchCycle.ts:510-554`(persistWatchCycle)、`:274-301`(loadSettings)、`src/background/logging.ts:2-12`(DEBUG_LOG_ENABLED)
 
 <a id="wf-d06"></a>
 
@@ -111,9 +111,9 @@
 
 | 出来事 | `local.workflowRuns` | 根拠 |
 | --- | --- | --- |
-| 監視サイクルが保存まで進む | `collectRuns` の結果で置き換わる | `src/background/watchCycle.ts:502-546`(persistWatchCycle) |
-| 監視サイクルが保存より前で終わる(`skipped` または失敗) | 変わらない | `src/background/watchCycle.ts:609-681`(runWatchCycle) |
-| `sync.workflows` からワークフローが外れる、または `sync.repos` からそのリポジトリが外れる | その結果だけが消える([WC-T18](04-watch-cycle.md#wc-t18)) | `src/background/watchCycle.ts:597-599`(applySettingsChange) |
+| 監視サイクルが保存まで進む | `collectRuns` の結果で置き換わる | `src/background/watchCycle.ts:510-554`(persistWatchCycle) |
+| 監視サイクルが保存より前で終わる(`skipped` または失敗) | 変わらない | `src/background/watchCycle.ts:617-691`(runWatchCycle) |
+| `sync.workflows` からワークフローが外れる、または `sync.repos` からそのリポジトリが外れる | その結果だけが消える([WC-T18](04-watch-cycle.md#wc-t18)) | `src/background/watchCycle.ts:605-607`(applySettingsChange) |
 | `sync.workflows` にワークフローが加わる | 変わらない。次に保存まで進んだサイクルで加わる | 同上 |
 
 一時停止、監視間隔、手動更新は通知と共通で、ワークフローだけの設定はない。
