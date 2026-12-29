@@ -19,19 +19,17 @@ module watch_replay {
   action rCycleSettings = all { cycleSettings, did("cycleSettings", "", true) }
   action rCycleBaseline = all { cycleBaseline, did("cycleBaseline", "", true) }
   action rCycleSearch = all { cycleSearch, did("cycleSearch", "", true) }
-  action rCycleMerge = all { cycleMerge, did("cycleMerge", "", true) }
+  action rCycleList = all { cycleList, did("cycleList", "", true) }
   action rCycleStatus = all { cycleStatus, did("cycleStatus", "", true) }
-  action rCycleStatusGone = all { cycleStatusGone, did("cycleStatusGone", "", true) }
   action rCycleFail = all { cycleFail, did("cycleFail", "", true) }
-  action rCycleCommit = all { cycleCommit, did("cycleCommit", "", true) }
+  action rCycleSave = all { cycleSave, did("cycleSave", "", true) }
+  action rCycleSaveFail = all { cycleSaveFail, did("cycleSaveFail", "", true) }
   action rSwRestart = all { swRestart, did("swRestart", "", true) }
-  action rRestoreRead = all { restoreRead, did("restoreRead", "", true) }
-  action rRestoreWrite = all { restoreWrite, did("restoreWrite", "", true) }
+  action rRestore = all { restore, did("restore", "", true) }
   action rPopupOpen = all { popupOpen, did("popupOpen", "", true) }
   action rPopupClose = all { popupClose, did("popupClose", "", true) }
-  action rPopupRead = all { popupRead, did("popupRead", "", true) }
-  action rPopupApply = all { popupApply, did("popupApply", "", true) }
-  action rPopupCleanup = all { popupCleanup, did("popupCleanup", "", true) }
+  action rPopupPrune = all { popupPrune, did("popupPrune", "", true) }
+  action rPopupLoad = all { popupLoad, did("popupLoad", "", true) }
   action rPopupRefresh = all { popupRefresh, did("popupRefresh", "", true) }
   action rToggleNotifyIssues = all { toggleNotifyIssues, did("toggleNotifyIssues", "", true) }
   action rGhCreate(i: str): bool = all { ghCreate(i), did("ghCreate", i, true) }
@@ -40,19 +38,17 @@ module watch_replay {
   action rGhDelete(i: str): bool = all { ghDelete(i), did("ghDelete", i, true) }
   action rPopupToggle(i: str): bool = all { popupToggle(i), did("popupToggle", i, true) }
   action rCycleRuns(ok: bool): bool = all { cycleRuns(ok), did("cycleRuns", "", ok) }
-  action rCycleSave(ok: bool): bool = all { cycleSave(ok), did("cycleSave", "", ok) }
 
   // ---- 無作為な実行 ----
 
   /// サイクルと popup を進める遷移。
   action progress = any {
-    rCycleSettings, rCycleBaseline, rCycleSearch, rCycleRuns(true), rCycleMerge,
-    rCycleStatus, rCycleStatusGone, rCycleSave(true), rCycleCommit,
-    rRestoreRead, rRestoreWrite, rPopupRead, rPopupApply, rPopupCleanup,
+    rCycleSettings, rCycleBaseline, rCycleSearch, rCycleRuns(true), rCycleList,
+    rCycleStatus, rCycleSave, rRestore, rPopupLoad, rPopupPrune,
   }
 
   /// 起きにくい遷移。
-  action rare = any { rGhWorkflow, rCycleRuns(false), rCycleFail, rCycleSave(false), rSwRestart, rToggleNotifyIssues }
+  action rare = any { rGhWorkflow, rCycleRuns(false), rCycleFail, rCycleSaveFail, rSwRestart, rToggleNotifyIssues }
 
   action start = any {
     rTick, rAlarm, rPopupOpen, rPopupClose, rPopupRefresh,
@@ -66,124 +62,125 @@ module watch_replay {
     if (dice <= 5) any { progress, start } else if (dice <= 9) start else any { rare, start }
   }
 
-  // ---- 既知の問題の再現 ----
+  // ---- 決まった手順 ----
 
-  action fetchAndDetect = rCycleRuns(true).then(rCycleMerge).then(rCycleStatus)
-  action finish = rCycleSave(true).then(rCycleCommit)
-  action wholeCycle = rAlarm.then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(fetchAndDetect).then(finish)
-  action openPopup = rPopupOpen.then(rPopupRead).then(rPopupApply).then(rPopupCleanup)
+  action beginCycle = rAlarm.then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
+  action fetchStatus = rCycleRuns(true).then(rCycleList).then(rCycleStatus)
+  action wholeCycle = beginCycle.then(fetchStatus).then(rCycleSave)
+  action openPopup = rPopupOpen.then(rPopupLoad)
+  action closePopup = rPopupClose.then(rPopupPrune)
 
-  /// 正常な流れ。通知され、popup に出て、既読にして開き直すと消える。
+  /// 正常な流れ。通知され、popup に出て、既読にして閉じると消える。
   run normalFlowTest = initR
     .then(rGhWorkflow)
     .then(rGhCreate("I1")).then(rGhCreate("P1")).then(wholeCycle)
-    .expect(local.notifs.keys() == Set("I1", "P1") and local.badge == 2 and drift == "")
-    .then(rTick).then(rGhUpdate("P1")).then(rTick).then(wholeCycle)
+    .expect(local.notifs.keys() == Set("I1", "P1") and local.badge == 2)
+    .then(rTick).then(wholeCycle).then(rGhUpdate("P1")).then(rTick).then(wholeCycle)
     .expect(local.notifs.get("P1").kinds == Set("updated") and local.notifs.get("I1").kinds == Set("new"))
     .then(openPopup)
     .expect(badgeText == 2)
     .then(rPopupToggle("I1"))
-    .expect(badgeText == 1)
-    .then(rPopupClose).then(openPopup)
-    .expect(local.notifs.keys() == Set("P1") and local.readIds == Set() and loss.get("I1") == "read")
+    .expect(badgeText == 1 and local.notifs.keys() == Set("I1", "P1"))
+    .then(closePopup)
+    .expect(local.notifs.keys() == Set("P1") and local.readIds == Set() and badgeText == 1)
 
-  /// WC-I04。保存と完了の間で SW が止まっても、同じ項目の通知は 1 件のままである。
-  run restartBetweenSaveAndCommitTest = initR
+  /// WC-I04。保存の前に SW が止まっても、次のサイクルで 1 件だけ通知する。
+  run restartBeforeSaveTest = initR
     .then(rGhWorkflow).then(rGhCreate("I1"))
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch).then(fetchAndDetect)
-    .then(rCycleSave(true)).then(rSwRestart).then(rRestoreRead)
-    .expect(local.lastChecked == 0)
+    .then(beginCycle).then(fetchStatus).then(rSwRestart).then(rRestore)
+    .expect(local.notifs == Map() and local.lastChecked == 0)
     .then(wholeCycle)
-    .expect(local.notifs.keys() == Set("I1") and local.badge == 1 and local.lastChecked == 1)
+    .expect(local.notifs.keys() == Set("I1") and local.badge == 1)
 
-  run kg01PopupDropsWorkflowFailuresTest = initR
+  // ---- 修正した問題(spec/90-known-gaps.md)が起きないこと ----
+
+  run kg01PopupKeepsWorkflowFailuresTest = initR
     .then(wholeCycle)
     .expect(local.badge == 1)
     .then(openPopup)
-    .expect(local.badge == 0 and not(badgeOk(local, notifyIssues)) and drift == "popupCleanup")
+    .expect(local.badge == 1 and badgeText == 1)
+    .then(closePopup)
+    .expect(local.badge == 1 and badgeText == 1)
 
-  run kg02UpdateAfterReadIsDroppedTest = initR
-    .then(rGhCreate("I1")).then(wholeCycle).then(openPopup).then(rPopupToggle("I1")).then(rPopupClose)
+  run kg02UpdateAfterReadIsNotifiedTest = initR
+    .then(rGhCreate("I1")).then(wholeCycle).then(openPopup).then(rPopupToggle("I1"))
     .then(rTick).then(rGhUpdate("I1")).then(wholeCycle)
-    .expect(local.notifs == Map() and loss.get("I1") == "KG-02")
-    .then(rTick).then(wholeCycle)
-    .expect(local.notifs == Map() and gh.get("I1").state == "open")
+    .expect(local.notifs.get("I1").version == 2 and local.readIds == Set())
+    .then(closePopup)
+    .expect(local.notifs.keys() == Set("I1"))
 
-  run kg03UpdateDuringFetchIsMissedTest = initR
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(rGhCreate("I1")).then(rTick).then(fetchAndDetect).then(finish)
-    .expect(local.notifs == Map() and loss.get("I1") == "KG-03")
-    .then(rTick).then(wholeCycle)
+  run kg03UpdateDuringFetchIsNotifiedTest = initR
+    .then(beginCycle)
+    .then(rGhCreate("I1")).then(rTick).then(fetchStatus).then(rCycleSave)
+    .expect(local.notifs == Map() and local.lastChecked == 0)
+    .then(wholeCycle)
+    .expect(local.notifs.keys() == Set("I1"))
+
+  /// 検索の範囲が重なっても、既読にした同じ更新は再び通知されない。
+  run kg03OverlapDoesNotRepeatTest = initR
+    .then(rGhCreate("I1")).then(wholeCycle)
+    .expect(local.lastChecked == 0 and local.processed == Map("I1" -> 1))
+    .then(openPopup).then(rPopupToggle("I1")).then(closePopup).then(wholeCycle)
     .expect(local.notifs == Map())
+    .then(rTick).then(rGhUpdate("I1")).then(wholeCycle)
+    .expect(local.notifs.keys() == Set("I1"))
 
-  run kg05MissingNodeStopsWatchingTest = initR
+  run kg05MissingNodeDoesNotStopWatchingTest = initR
     .then(rGhCreate("I1")).then(wholeCycle).then(rGhDelete("I1"))
-    .then(rTick).then(rGhCreate("P1"))
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(rCycleRuns(true)).then(rCycleMerge).then(rCycleStatusGone)
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(rCycleRuns(true)).then(rCycleMerge).then(rCycleStatusGone)
-    .expect(local.notifs.keys() == Set("I1") and local.lastChecked == 1)
+    .then(rTick).then(rGhCreate("P1")).then(wholeCycle)
+    .expect(local.notifs.keys() == Set("P1") and local.lastChecked == 1)
 
-  run kg06WorkflowResultDisappearsTest = initR
+  run kg06WorkflowResultIsKeptTest = initR
     .then(wholeCycle)
     .expect(local.runs == "failure" and local.badge == 1)
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(rCycleRuns(false)).then(rCycleMerge).then(rCycleStatus).then(finish)
-    .expect(ghRun == "failure" and local.runs == "none" and local.badge == 0)
+    .then(beginCycle)
+    .then(rCycleRuns(false)).then(rCycleList).then(rCycleStatus).then(rCycleSave)
+    .expect(local.runs == "failure" and local.badge == 1)
 
-  run kg10BadgeIgnoresSettingTest = initR
-    .then(rGhCreate("I1")).then(wholeCycle).then(rToggleNotifyIssues)
-    .expect(local.badge == 2 and not(badgeOk(local, notifyIssues)) and drift == "toggleNotifyIssues")
+  run kg10BadgeFollowsSettingTest = initR
+    .then(rGhCreate("I1")).then(wholeCycle)
+    .expect(local.badge == 2)
+    .then(rToggleNotifyIssues).then(rRestore)
+    .expect(local.badge == 1 and badgeText == 1)
 
-  run kg20ReadDuringCycleIsLostTest = initR
+  run kg20ReadDuringCycleIsKeptTest = initR
     .then(rGhCreate("I1")).then(wholeCycle).then(openPopup)
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch)
-    .then(rCycleRuns(true)).then(rCycleMerge)
+    .then(beginCycle).then(rCycleRuns(true)).then(rCycleList)
     .then(rPopupToggle("I1"))
-    .expect(local.readIds == Set("I1"))
-    .then(rCycleStatus).then(finish)
-    .expect(local.readIds == Set() and local.notifs.keys() == Set("I1"))
+    .then(rCycleStatus).then(rCycleSave)
+    .expect(local.readIds == Set("I1") and local.badge == 1)
 
-  run kg21ExpiredReadIdDropsUpdateTest = initR
-    .then(rGhCreate("I1")).then(wholeCycle).then(openPopup).then(rPopupToggle("I1")).then(rPopupClose)
-    .then(rTick).then(rTick).then(rTick).then(rSwRestart).then(rRestoreRead).then(rRestoreWrite)
-    .expect(local.notifs == Map() and local.readIds == Set("I1"))
+  run kg21ExpiredReadIdIsRemovedTest = initR
+    .then(rGhCreate("I1")).then(wholeCycle).then(openPopup).then(rPopupToggle("I1"))
+    .then(rTick).then(rTick).then(rTick).then(rSwRestart).then(rRestore)
+    .expect(local.notifs == Map() and local.readIds == Set())
     .then(rGhUpdate("I1")).then(wholeCycle)
-    .expect(local.notifs == Map() and loss.get("I1") == "KG-21")
+    .expect(local.notifs.keys() == Set("I1") and local.badge == 2)
 
-  run kg21PopupRestoresOldReadIdTest = initR
+  run kg21PopupDoesNotRestoreOldReadIdTest = initR
     .then(rGhCreate("I1")).then(rGhCreate("P1")).then(wholeCycle).then(openPopup).then(rPopupToggle("I1"))
-    .then(wholeCycle)
+    .then(rGhClose("I1")).then(wholeCycle)
     .expect(local.notifs.keys() == Set("P1") and local.readIds == Set())
     .then(rPopupToggle("P1"))
-    .expect(local.readIds == Set("I1", "P1") and not(local.readIds.subseteq(local.notifs.keys())))
+    .expect(local.readIds == Set("P1"))
 
-  run kg22FailedSaveLosesUpdateTest = initR
+  run kg22FailedSaveIsRetriedTest = initR
     .then(rGhCreate("I1"))
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch).then(fetchAndDetect)
-    .then(rCycleSave(false)).then(rCycleCommit)
-    .expect(local.notifs == Map() and local.lastChecked == 1 and loss.get("I1") == "KG-22")
-
-  run kg23OpeningPopupErasesNewNotificationTest = initR
-    .then(rGhCreate("I1"))
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch).then(fetchAndDetect)
-    .then(rPopupOpen).then(rPopupRead)
-    .then(finish)
-    .expect(local.notifs.keys() == Set("I1"))
-    .then(rPopupApply).then(rPopupCleanup)
-    .expect(local.notifs == Map() and local.lastChecked == 1 and loss.get("I1") == "KG-23")
+    .then(beginCycle).then(fetchStatus).then(rCycleSaveFail)
+    .expect(local.notifs == Map() and local.lastChecked == 0 and local.processed == Map())
     .then(rTick).then(wholeCycle)
-    .expect(local.notifs == Map() and gh.get("I1").state == "open")
+    .expect(local.notifs.keys() == Set("I1"))
 
-  run kg23RestartErasesNewNotificationTest = initR
+  run kg23OpeningPopupKeepsNewNotificationTest = initR
+    .then(rGhCreate("I1"))
+    .then(beginCycle).then(fetchStatus)
+    .then(rPopupOpen).then(rCycleSave).then(rPopupLoad)
+    .expect(local.notifs.keys() == Set("I1"))
+
+  run kg23RestartKeepsNewNotificationTest = initR
     .then(rGhCreate("I1")).then(wholeCycle)
     .then(rTick).then(rTick).then(rTick).then(rGhCreate("P1"))
     .then(rSwRestart)
-    .then(rAlarm).then(rCycleSettings).then(rCycleBaseline).then(rCycleSearch).then(fetchAndDetect)
-    .then(rRestoreRead).then(finish)
-    .expect(local.notifs.keys() == Set("I1", "P1"))
-    .then(rRestoreWrite)
-    .expect(local.notifs == Map() and loss.get("P1") == "KG-23")
+    .then(beginCycle).then(fetchStatus).then(rCycleSave).then(rRestore)
+    .expect(local.notifs.keys() == Set("P1"))
 }

@@ -18,14 +18,22 @@ type Thread = { isResolved: boolean; items: Comment[] };
 const VIEWER = 'me';
 const SINCE = 2;
 const TIMES = [1, 2, 3];
-const BODIES = ['', 'hi @me', '@ME!', '@me2'];
+const BODIES = ['', 'hi @me', '@ME!', '@me2', 'a@me', '@me2 @me'];
 
 const iso = (time: number) => `2026-01-0${time}T00:00:00Z`;
 
 /** DT-D04。 */
 const after = (time: number) => time > SINCE;
-/** DT-D05。別の名前の先頭にも一致する(KG-08)。 */
-const mentions = (text: string) => text.toLowerCase().includes(`@${VIEWER}`);
+/** DT-D05。前後にログイン名の文字が続くものは、別の名前とみなす(KG-08)。 */
+const mentions = (text: string) => {
+  const target = `@${VIEWER}`;
+  const isLoginChar = (char: string | undefined) => char !== undefined && /[a-z0-9_-]/.test(char);
+  const lower = text.toLowerCase();
+  return [...lower].some(
+    (_, index) =>
+      lower.startsWith(target, index) && !isLoginChar(lower[index - 1]) && !isLoginChar(lower[index + target.length]),
+  );
+};
 
 /** DT-D12。 */
 function expectedKinds(
@@ -138,10 +146,5 @@ describe('検知の判定が仕様の定義と一致する', () => {
 
     const actual = applyThreadNotificationKinds(detected, reviewThreads, iso(SINCE), VIEWER);
     expect(actual.map((item) => item.kinds?.includes('thread'))).toEqual(threads.map(isThread));
-  });
-
-  it('KG-08: 別の利用者へのメンションを自分宛てと判定する', () => {
-    const [notification] = collectNotifications([toNode('N', 3, 3, 'hi @me2', null, [])], iso(SINCE), VIEWER, iso(4));
-    expect(notification.kinds).toContain('mention');
   });
 });

@@ -4,6 +4,7 @@ type Area = 'local' | 'sync';
 type StorageItems = Record<string, unknown>;
 type Callback = (items: StorageItems) => void;
 type ChangeListener = (changes: Record<string, unknown>, area: Area) => void;
+type Port = { name: string; onDisconnect: { addListener: (listener: () => void) => void }; disconnect: () => void };
 type MessageListener = (message: unknown, sender: unknown, sendResponse: (response: unknown) => void) => boolean | void;
 
 /** 実行を保留している Chrome API の呼び出し。 */
@@ -22,6 +23,11 @@ export class Context {
   changeListeners: ChangeListener[] = [];
   messageListeners: MessageListener[] = [];
   alarmListeners: ((alarm: { name: string }) => void)[] = [];
+  connectListeners: ((port: Port) => void)[] = [];
+  /** この環境(popup)がつないだ接続の名前。 */
+  portName: string | null = null;
+  /** この環境(background)が受けた接続。popup の側の環境ごとに、切断を受け取る処理を持つ。 */
+  ports = new Map<Context, (() => void)[]>();
 
   constructor(readonly name: string) {}
 
@@ -30,6 +36,16 @@ export class Context {
     return this.pending.map((op) => `${op.flow}:${op.label}`);
   }
 }
+
+/** ロックを取って変更する決まりの項目(ST-D08)。 */
+const LOCKED_KEYS = [
+  'notifications',
+  'readNotificationIds',
+  'badgeCount',
+  'workflowRuns',
+  'lastCheckedAt',
+  'processedUpdates',
+];
 
 /**
  * 保存領域の操作を任意の順序で進められる Chrome の模擬。
@@ -42,6 +58,10 @@ export class GatedBrowser {
   badgeText = '';
   private contexts: Context[] = [];
   private lastError: { message: string } | undefined;
+  /** 保存状態のロックを持つ環境。 */
+  private lockHolder: Context | null = null;
+  /** ロックを取らずに、{@link LOCKED_KEYS} を書いた記録。 */
+  readonly unlockedWrites: string[] = [];
 
   /** 操作を保留せず、すぐに実行する読み取り。モデルで扱わない、最新版の表示のためのもの。 */
   private static isUngated(query: unknown): boolean {
@@ -70,6 +90,7 @@ export class GatedBrowser {
   async run(context: Context, flow: string, body: () => unknown): Promise<void> {
     context.flow = flow;
     (globalThis as { chrome?: unknown }).chrome = this.chromeFor(context);
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: this.locksFor(context) });
     await act(async () => {
       await body();
       for (let turn = 0; turn < 3; turn += 1) {
@@ -96,6 +117,73 @@ export class GatedBrowser {
     await this.run(context, flow, () => op.run(fail));
   }
 
+  /**
+   * 処理が待っているロックを与え、ロックを放すところまで進める。
+   *
+   * ほかの環境はその間に保存状態を変えられないので、モデルの 1 つの遷移に当たる。
+   * 同じ処理が重ねて待っていれば、すべて進める。
+   * @param context 実行環境
+   * @param flow 処理の名前
+   * @param failWrite 真なら、書き込みを失敗させる
+   */
+  async runLocked(context: Context, flow: string, failWrite = false): Promise<void> {
+    do {
+      await this.release(context, flow, 'lock');
+      while (this.lockHolder) {
+        // 同じ処理が次のロックも待っていることがあるので、ロックの待ちは飛ばす
+        const op = context.pending.find((item) => item.flow === flow && item.label !== 'lock');
+        if (!op) {
+          throw new Error(`${context.name} の ${flow} が、ロックを放さずに止まっている`);
+        }
+        context.pending.splice(context.pending.indexOf(op), 1);
+        await this.run(context, flow, () => op.run(failWrite && op.label === 'local.set'));
+      }
+    } while (context.pending.some((item) => item.flow === flow && item.label === 'lock'));
+  }
+
+  /** 開いている popup の接続を、起動した background に届ける。つなぎ直しまでの時間は扱わない。 */
+  async connectPort(background: Context, popup: Context): Promise<void> {
+    if (popup.portName === null) {
+      throw new Error('popup が background につないでいない');
+    }
+    const listeners: (() => void)[] = [];
+    const port: Port = {
+      name: popup.portName,
+      onDisconnect: { addListener: (listener) => void listeners.push(listener) },
+      disconnect: () => {},
+    };
+    background.ports.set(popup, listeners);
+    await this.run(background, 'connect', () => background.connectListeners.forEach((listener) => listener(port)));
+  }
+
+  /** popup が閉じて接続が切れたことを、background に届ける。 */
+  async disconnectPort(background: Context, popup: Context): Promise<void> {
+    const listeners = background.ports.get(popup) ?? [];
+    background.ports.delete(popup);
+    await this.run(background, 'prune', () => listeners.forEach((listener) => listener()));
+  }
+
+  private locksFor(context: Context) {
+    return {
+      request: (_name: string, body: () => Promise<unknown>) =>
+        new Promise((resolve, reject) => {
+          if (!context.alive) {
+            return;
+          }
+          const run = () => {
+            if (this.lockHolder) {
+              throw new Error(`ロックは ${this.lockHolder.name} が持っている`);
+            }
+            this.lockHolder = context;
+            void body()
+              .finally(() => (this.lockHolder = null))
+              .then(resolve, reject);
+          };
+          context.pending.push({ flow: context.flow, label: 'lock', run });
+        }),
+    };
+  }
+
   /** sync の値を、設定画面が保存したように書き換える。 */
   async writeSync(items: StorageItems): Promise<void> {
     Object.assign(this.store.sync, structuredClone(items));
@@ -105,7 +193,7 @@ export class GatedBrowser {
   private async emitChange(items: StorageItems, area: Area) {
     const changes = Object.fromEntries(Object.entries(items).map(([key, newValue]) => [key, { newValue }]));
     for (const context of [...this.contexts]) {
-      await this.run(context, 'reload', () => context.changeListeners.forEach((listener) => listener(changes, area)));
+      await this.run(context, 'settings', () => context.changeListeners.forEach((listener) => listener(changes, area)));
     }
   }
 
@@ -126,6 +214,10 @@ export class GatedBrowser {
       },
       set: (items: StorageItems, callback?: () => void) => {
         const written = structuredClone(items);
+        const lockedKeys = Object.keys(items).filter((key) => area === 'local' && LOCKED_KEYS.includes(key));
+        if (lockedKeys.length > 0 && context.alive && this.lockHolder !== context) {
+          this.unlockedWrites.push(`${context.name}: ${lockedKeys.join(', ')}`);
+        }
         enqueue(`${area}.set`, (fail) => {
           if (fail) {
             this.lastError = { message: 'QUOTA_BYTES quota exceeded' };
@@ -147,10 +239,7 @@ export class GatedBrowser {
       storage: { local: areaFor('local'), sync: areaFor('sync'), onChanged: listen(context.changeListeners) },
       action: {
         setBadgeText: ({ text }: { text: string }) => {
-          // popup の再読み込みは書き込みの直後にバッジを変える。書き込みと同じ順序を保つために並ばせる。
-          if (context.name === 'popup') {
-            enqueue('badge', () => void (this.badgeText = text));
-          } else if (context.alive) {
+          if (context.alive) {
             this.badgeText = text;
           }
         },
@@ -165,6 +254,11 @@ export class GatedBrowser {
         getURL: (path: string) => path,
         onInstalled: listen([]),
         onStartup: listen([]),
+        onConnect: listen(context.connectListeners),
+        connect: ({ name }: { name: string }) => {
+          context.portName = name;
+          return { name, onDisconnect: listen([]), disconnect: () => {} };
+        },
         onMessage: listen(context.messageListeners),
         sendMessage: (message: unknown, callback: (response: unknown) => void) => {
           this.outbox.push({ message, callback });
