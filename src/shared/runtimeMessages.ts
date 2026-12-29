@@ -1,5 +1,12 @@
 export const REFRESH_WATCH_CYCLE_MESSAGE = 'refresh-watch-cycle';
 
+/**
+ * popup が開いている間、background へつないでおく接続の名前。
+ *
+ * popup は閉じるとページごと破棄され、自分では後始末ができない。接続が切れたことで background が検知する。
+ */
+export const POPUP_PORT_NAME = 'popup';
+
 export type RefreshWatchCycleRequest = {
   type: typeof REFRESH_WATCH_CYCLE_MESSAGE;
 };

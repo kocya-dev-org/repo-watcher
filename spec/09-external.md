@@ -10,7 +10,7 @@
 
 ### EX-A01 検索の結果
 
-検索 `repoQuery(repos, T, target)` は、`repos` のどれかに属し、open で、`updatedAt > T` で、種類が `target` である項目を最大 100 件返す。返す項目は `null` ではなく、`id` とリポジトリの情報を持つ。
+検索 `repoQuery(repos, T, target)` は、`repos` のどれかに属し、open で、`updatedAt > T` で、種類が `target` である項目を最大 100 件返す。100 件に絞るのは仕様である([KG-04](90-known-gaps.md#kg-04))。返す項目は `null` ではなく、`id` とリポジトリの情報を持つ。
 
 - 複数の `repo:` を並べると「どれか」の意味になることは【推測】である。
 - コードは `null` の項目を検査しない。含まれていれば WC-T10 で例外になり、サイクルが失敗する。
@@ -35,27 +35,34 @@
 
 ### EX-A04 検索への反映の速さ
 
-更新は、すぐ検索結果に現れる。【推測】
+更新は、60 秒以内に検索結果に現れる。【推測】
 
-- 反映が遅れ、その間に基準時刻が更新時刻を追い越すと、[KG-03](90-known-gaps.md#kg-03) と同じ形で漏れる。
+- 続けて行う検索の範囲を 60 秒重ねることで、この遅れを吸収する([DT-D15](02-detection.md#dt-d15))。60 秒より遅れると、その更新は漏れることがある。
 
 <a id="ex-a05"></a>
 
 ### EX-A05 ID による問い合わせ
 
-`nodes(ids:)` は、渡した ID ごとに項目を返す。項目が削除された場合や見えなくなった場合は、その位置に `null` を返し、`errors` を付ける。【推測】
+`nodes(ids:)` は、渡した ID ごとに項目を返す。項目が削除された場合や見えなくなった場合は、その位置に `null` を返し、`type` が `NOT_FOUND` のエラーを `errors` に付ける。【推測】
 
-- `null` でも `errors` でも、サイクルは WC-T12 で失敗する([KG-05](90-known-gaps.md#kg-05))。
+| 応答                                                                                               | 扱い                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` で、エラーがない                                                                            | close 済みと同じ                                                                                                                                                                                   |
+| `errors` がすべて個々の項目のもので、`type = NOT_FOUND`                                            | close 済みと同じ                                                                                                                                                                                   |
+| `errors` がすべて個々の項目のもので、`type` がほかの値。項目の一部の値だけを取得できない場合も含む | 状態の問い合わせでは、状態を確認できなかったものとし、通知をそのまま残す([NS-D11](03-notification-store.md#ns-d11))。レビュースレッドの問い合わせでは、[WC-T10](04-watch-cycle.md#wc-t10) のとおり |
+| 項目を特定できないエラーがある、または `data.nodes` がない                                         | 問い合わせの失敗([EX-A06](#ex-a06))                                                                                                                                                                |
+
+- **根拠**: `src/background/watchCycle.ts:193-220`(queryNodes)
 
 <a id="ex-a06"></a>
 
 ### EX-A06 GraphQL の失敗
 
-応答に `errors` があるか、HTTP の状態が失敗を示すとき、問い合わせは例外になる。`errors` と一緒に一部のデータが返っても、データは使われない。
+応答に `errors` があるか、HTTP の状態が失敗を示すとき、問い合わせは例外になる。検索では、`errors` と一緒に一部のデータが返っても、データは使われない。`nodes(ids:)` の問い合わせでは、[EX-A05](#ex-a05) の表のとおり使う。
 
 - `errors` で例外になることは、`@octokit/graphql` 9 系のコードで確かめた。
 - 時間切れは設定していない。応答が返らない場合の打ち切りは、Chrome の動作による([EX-A09](#ex-a09))。
-- **根拠**: `src/background/watchCycle.ts:153-159`(createGithubClient)
+- **根拠**: `src/background/watchCycle.ts:142-154`(createGithubClient)
 
 ## 2. Chrome
 
@@ -63,16 +70,18 @@
 
 ### EX-A07 保存領域の 1 操作は分割できない
 
-`chrome.storage` の 1 回の `get` は、ある 1 時点の値を返す。1 回の `set` は、渡したすべてのキーを同時に書く。複数の操作をまとめて排他する手段は使っていない。【推測】
+`chrome.storage` の 1 回の `get` は、ある 1 時点の値を返す。1 回の `set` は、渡したすべてのキーを同時に書く。書き込みに失敗した場合は、どのキーも変わらない。【推測】
+
+- 複数の操作をまとめて排他するには、ロック([EX-A15](#ex-a15))を使う。
 
 <a id="ex-a08"></a>
 
-### EX-A08 保存は成功する
+### EX-A08 保存の失敗は知らされる
 
-`chrome.storage` の書き込みは成功する。
+`chrome.storage` の読み書きに失敗すると、`chrome.runtime.lastError` が設定される【文書】。拡張はこれを調べ、呼び出し元の処理を失敗させる。
 
-- コードは、書き込みの失敗(`chrome.runtime.lastError`)を調べない。WC-T13 の書き込みだけが失敗すると、通知が保存されないまま WC-T15 で基準時刻が進み、その間の更新は通知されない([KG-22](90-known-gaps.md#kg-22))。
-- **根拠**: `src/background/runtimeStorage.ts:52-56`(saveLocalRuntimeStorage)
+- 例外は、popup での一時停止の切り替え([PU-T13](07-popup.md#pu-t13))、画面の表示だけに使う読み取り([PU-T02](07-popup.md#pu-t02)、[OP-T04](08-options.md#op-t04))、最新版の確認([EX-T01](#ex-t01))である。これらは失敗を調べない。
+- **根拠**: `src/shared/chromeStorage.ts:15-26`(getStorage)、`:36-47`(setStorage)
 
 <a id="ex-a09"></a>
 
@@ -99,10 +108,10 @@ SW は同時に 1 つだけ動く。Chrome は SW をいつでも止めること
 
 ### EX-A11 端末の時計
 
-端末の時計は戻らず、GitHub の時計と合っている。
+端末の時計は、1 回の監視サイクルの中では戻らない。
 
-- 端末の時計が進んでいると、`D` が GitHub の時刻より先になり、その差の間の更新が次回の検索範囲から外れる。
-- 遅れている場合は、同じ更新を 2 回検知することがある。ID で統合されるため通知は重複しないが、間に既読にしていれば再び通知される。
+- GitHub の時計とずれていてもよい。基準時刻は GitHub の時計に換算する([EX-D03](#ex-d03))。
+- 例外は、`local.lastCheckedAt = none` のときの「今日の 0:00」で、端末の時計と時間帯で決まる。
 
 <a id="ex-a12"></a>
 
@@ -120,12 +129,37 @@ GitHub REST API の実行一覧は新しい順に並び、先頭が最新の実�
 
 ### EX-A14 popup を閉じたときの動作
 
-popup を閉じるとページごと破棄され、React の後始末([NS-T02](03-notification-store.md#ns-t02))は実行されない。
+popup を閉じるとページごと破棄され、React の後始末は実行されない。background との接続(`chrome.runtime.connect`)は切れ、background に `onDisconnect` が届く。SW が止まったときは、popup に `onDisconnect` が届く。
 
-- 【実行】ビルドした拡張の popup のページを Chromium のタブで開いて閉じ、既読の通知と既読 ID が残ることを確かめた。
-- 既読 ID は [NS-T03](03-notification-store.md#ns-t03) がその場で保存するため、閉じても残る。
+- 【実行】ビルドした拡張の popup のページを Chromium のタブで開いて閉じ、background が既読の通知を取り除くこと、SW を止めた後も popup がつなぎ直して同じ動作をすることを確かめた。アイコンから開く popup の窓では確かめていない。
+- 既読 ID は [NS-T03](03-notification-store.md#ns-t03) がその場で保存するため、保存が終わっていれば、閉じても残る。保存は popup の中で行い、ほかの処理が[ロック](01-state.md#st-d08)を取っていれば待つので、押した直後に閉じると残らないことがある。
 
-## 3. 最新版の確認
+<a id="ex-a15"></a>
+
+### EX-A15 ロック
+
+Web Locks API(`navigator.locks`)のロックは、同じ拡張の SW、popup、設定画面で共有される。同じ名前のロックは同時に 1 つの処理だけが持ち、持っているページや SW が終わると解放される。【文書】
+
+- 参考: [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+
+## 3. 時計の換算
+
+<a id="ex-d03"></a>
+
+### EX-D03 GitHub の時計への換算 `toServerTime(t)`
+
+`t` は、検索を送る直前に端末の時計で測った時刻である。検索の応答ごとに、`Date` ヘッダーの時刻から受信した端末の時刻を引いた差を求め、その最大を `offset`、`Date` ヘッダーの時刻の最小を `first` とする。
+
+`toServerTime(t) = min(t + offset, first)`。どの応答にも `Date` ヘッダーがなければ、`toServerTime(t) = t` とする。
+
+- `Date` ヘッダーは秒未満が切り捨てられ、応答が届くまでの時間も含まないので、差は実際のずれ以下になる。このため、換算した時刻は実際の GitHub の時刻より遅くならない。検索の範囲は広がる側にだけずれる。
+- 検索の応答を待つ間に端末の時計が変わると、`offset` は正しくない。戻された場合は `offset` が大きくなりすぎるので、`first` を上限にする。進められた場合は時刻が早まり、検索の範囲が広がるだけである。
+- 前提として、`Date` ヘッダーの時計と、項目の更新時刻の時計は同じとする。【推測】
+- **根拠**: `src/background/serverClock.ts:29-46`(createServerClock)、`src/background/watchCycle.ts:142-154`(createGithubClient)
+
+## 4. 最新版の確認
+
+最新版の確認をインストール後に一度しか行わないのは、仕様である。Chrome 拡張は自動で更新されるため、最新版かを確認し続ける必要がない([KG-09](90-known-gaps.md#kg-09) の決定)。
 
 <a id="ex-d01"></a>
 
@@ -142,7 +176,7 @@ popup を閉じるとページごと破棄され、React の後始末([NS-T02](0
 `-` または `+` より後ろを除き、`.` で区切った先頭の 3 つを整数として左から比べる。`latest` が大きければ真、等しければ偽である。欠けた部分と数でない部分は 0 とする。
 
 - popup は、保存された版が `isNewer` で現在の版より新しいときに、更新の案内を出す。
-- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)、`src/popup/App.tsx:358-366`
+- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)、`src/popup/App.tsx:329-337`
 
 <a id="ex-t01"></a>
 
@@ -152,8 +186,8 @@ popup を閉じるとページごと破棄され、React の後始末([NS-T02](0
 - **事前条件**: `local.latestReleaseVersion = none ∧ local.latestReleaseCheckedAt = none`
 - **事後条件**: `local.latestReleaseVersion' = fetchLatest()`、`local.latestReleaseCheckedAt' = now`
 - **不変**: ほかすべて。事前条件が成り立たなければ、通信もせず何も変えない
-- **既知の問題**: `local.latestReleaseCheckedAt` を消す処理がないため、確認は一度しか行われない。最初の確認に失敗した場合も、二度と確認しない([KG-09](90-known-gaps.md#kg-09))
-- **根拠**: `src/background/releaseCheck.ts:13-26`(checkLatestReleaseOnce)、`src/background/index.ts:16`
+- **補足**: `local.latestReleaseCheckedAt` を消す処理はない。最初の確認に失敗した場合も、確認し直さない
+- **根拠**: `src/background/releaseCheck.ts:13-26`(checkLatestReleaseOnce)、`src/background/index.ts:19`
 
 <a id="ex-i01"></a>
 
@@ -161,4 +195,4 @@ popup を閉じるとページごと破棄され、React の後始末([NS-T02](0
 
 `local.latestReleaseCheckedAt ≠ none` になった後、`local.latestReleaseVersion` は変わらない。
 
-- **判定**: 成立。これは期待される動作ではなく、KG-09 の内容を性質として書いたものである
+- **判定**: 成立

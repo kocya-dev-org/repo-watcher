@@ -38,7 +38,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 `p` の SHA-256 を 16 進の小文字で表した文字列である。`local.viewerLoginPatKey` に入り、閲覧者のキャッシュが今の PAT のものかを調べるために使う。
 
-- **根拠**: `src/background/security.ts:114-121`(buildPatCacheKey)、`src/background/watchCycle.ts:366-395`(ensureViewerLogin)
+- **根拠**: `src/background/security.ts:114-121`(buildPatCacheKey)、`src/background/watchCycle.ts:321-352`(ensureViewerLogin)
 
 <a id="cr-d04"></a>
 
@@ -51,7 +51,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 形が合わない値は `none` とみなすだけで、保存領域からは消さない。
 
-- **根拠**: `src/shared/patStorage.ts:20-34`(isEncryptedPatPayload)、`src/shared/patStorage.ts:40-50`(loadStoredPatState)
+- **根拠**: `src/shared/patStorage.ts:21-35`(isEncryptedPatPayload)、`src/shared/patStorage.ts:41-48`(loadStoredPatState)
 
 <a id="cr-d05"></a>
 
@@ -67,7 +67,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 | 4 | `prev ≠ none ∧ Dec(enc, prev) ≠ fail` | `Dec(enc, prev)` | `keep` |
 | 5 | それ以外 | `none` | `discard` |
 
-- **根拠**: `src/shared/patStorage.ts:107-138`(loadDecryptedPat)
+- **根拠**: `src/shared/patStorage.ts:103-140`(loadDecryptedPat)
 
 <a id="cr-d06"></a>
 
@@ -75,9 +75,9 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 | 場所 | 契機 | 根拠 |
 | --- | --- | --- |
-| background | 監視サイクルの設定読み込み | `src/background/watchCycle.ts:290-292`(loadSettings) |
-| 設定画面 | 画面を開いたとき、保存の後、削除の後。値は捨て、`none` でないかだけを使う | `src/options/optionsApp.tsx:85`(loadPatStatus)、`src/shared/patStorage.ts:144-147`(hasReadablePat) |
-| 設定画面 | ワークフロー設定ダイアログを開いたとき | `src/options/WorkflowDialog.tsx:31`(loadDecryptedPat) |
+| background | 監視サイクルの設定読み込み | `src/background/watchCycle.ts:274-276`(loadSettings) |
+| 設定画面 | 画面を開いたとき、保存の後、削除の後。値は捨て、`none` でないかだけを使う | `src/options/optionsApp.tsx:128`(loadPatStatus)、`src/shared/patStorage.ts:146-149`(hasReadablePat) |
+| 設定画面 | ワークフロー設定ダイアログを開いたとき | `src/options/WorkflowDialog.tsx:34`(loadDecryptedPat) |
 
 - どの場所でも、読み出しに続いて [CR-T06](#cr-t06) または [CR-T07](#cr-t07) の書き込みが起こりうる。状態の確認だけのつもりの呼び出しも例外ではない。
 - 監視サイクルは、監視対象リポジトリが空でも先に PAT を読み出す。
@@ -89,7 +89,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - 監視サイクルとワークフロー設定ダイアログは、GitHub への要求の `authorization` ヘッダーに `bearer` を付けて PAT を載せる。
 - REST の送信先は `https://api.github.com` に固定されている。GraphQL の送信先は `@octokit/graphql` の既定値である。
 - 最新版の確認には PAT を使わない。
-- **根拠**: `src/shared/githubWorkflows.ts:7-14`(githubGet)、`src/background/watchCycle.ts:153-159`(createGithubClient)、`src/shared/releaseCheck.ts:33-37`(fetchLatestReleaseVersion)
+- **根拠**: `src/shared/githubWorkflows.ts:7-14`(githubGet)、`src/background/watchCycle.ts:142-154`(createGithubClient)、`src/shared/releaseCheck.ts:33-37`(fetchLatestReleaseVersion)
 
 <a id="cr-d08"></a>
 
@@ -121,7 +121,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 - background が popup に返す例外の文面には、これを適用する。
 - 設定画面が `console.error` に出す例外には適用しない。
-- **根拠**: `src/background/security.ts:200-257`(sanitizeGraphQLErrors、sanitizeError)、`src/background/watchCycle.ts:193-200`(toErrorMessage)、`src/options/optionsApp.tsx:207-208`(handleSubmit の catch)、`src/options/optionsApp.tsx:232-233`(handleClearPat の catch)
+- **根拠**: `src/background/security.ts:200-257`(sanitizeGraphQLErrors、sanitizeError)、`src/background/watchCycle.ts:227-234`(toErrorMessage)、`src/options/optionsApp.tsx:231-232`(handleSubmit の catch)、`src/options/optionsApp.tsx:256-257`(handleClearPat の catch)
 
 ## 2. 前提
 
@@ -149,7 +149,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: なし
 - **事後条件**: `snap' = (enc, cur, prev)`
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:40-50`(loadStoredPatState)、`src/background/eventListeners.ts:26-30`(onStartup)
+- **根拠**: `src/shared/patStorage.ts:41-48`(loadStoredPatState)、`src/background/eventListeners.ts:38-42`(onStartup)
 
 <a id="cr-t02"></a>
 
@@ -159,7 +159,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `snap.cur = none`
 - **事後条件**: `cur' = now`、`snap.cur' = now`
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:66-75`(ensurePatStartupTime)
+- **根拠**: `src/shared/patStorage.ts:62-71`(ensurePatStartupTime)
 - **補足**: `snap.cur ≠ none` なら、この遷移を飛ばす
 
 <a id="cr-t03"></a>
@@ -170,9 +170,8 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `snap.cur ≠ none`、`p` は前後の空白を除いた空でない文字列([OP-T09](08-options.md#op-t09) が保証する)
 - **事後条件**: `enc' = Enc(p, snap.cur)`
 - **不変**: ほかすべて。`local.viewerLogin` と `local.viewerLoginPatKey` も変わらない
-- **失敗時**: 書き込みに失敗しても検出せず、成功として続ける
-- **根拠**: `src/shared/patStorage.ts:81-85`(saveEncryptedPat)、`src/shared/patStorage.ts:56-60`(saveStoredPatState)
-- **既知の問題**: [KG-13](90-known-gaps.md#kg-13)
+- **失敗時**: 書き込みに失敗すると例外になり、設定画面は保存の失敗を表示する([OP-T11](08-options.md#op-t11))
+- **根拠**: `src/shared/patStorage.ts:77-81`(saveEncryptedPat)、`src/shared/patStorage.ts:54-56`(saveStoredPatState)
 - **補足**: PAT が GitHub で有効かは確かめない
 
 <a id="cr-t04"></a>
@@ -181,10 +180,11 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 - **契機**: 設定画面での削除([OP-T14](08-options.md#op-t14))
 - **事前条件**: なし
-- **事後条件**: `enc' = none`
-- **不変**: ほかすべて。`cur`、`prev`、`local.viewerLogin`、`local.viewerLoginPatKey` は残る
-- **根拠**: `src/shared/patStorage.ts:90-92`(clearEncryptedPat)
-- **既知の問題**: [KG-15](90-known-gaps.md#kg-15)
+- **事後条件**: `enc' = none`、`local.viewerLogin' = none`、`local.viewerLoginPatKey' = none`。1 回の `set` で書く
+- **不変**: ほかすべて。`cur` と `prev` は残る
+- **失敗時**: 書き込みに失敗すると例外になり、設定画面は削除の失敗を表示する([OP-T15](08-options.md#op-t15))
+- **根拠**: `src/shared/patStorage.ts:86-88`(clearEncryptedPat)
+- **補足**: ロック([ST-D08](01-state.md#st-d08))の中で行う。監視サイクルが同時にログイン名を取得していても、削除した後に書き戻さない([WC-T08](04-watch-cycle.md#wc-t08))
 
 <a id="cr-t05"></a>
 
@@ -194,7 +194,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `readPat(snap) = (v, keep)`
 - **事後条件**: 呼び出し元に `v` を返す
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:107-119`(loadDecryptedPat)、`src/shared/patStorage.ts:128`(return pat)
+- **根拠**: `src/shared/patStorage.ts:103-140`(loadDecryptedPat)
 
 <a id="cr-t06"></a>
 
@@ -204,8 +204,8 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `readPat(snap) = (v, reencrypt)`
 - **事後条件**: `enc' = Enc(v, snap.cur)`。呼び出し元に `v` を返す
 - **不変**: ほかすべて
-- **失敗時**: 暗号化で例外が起きると、復号はできていても [CR-T07](#cr-t07) と同じ結果になる
-- **根拠**: `src/shared/patStorage.ts:121-134`(loadDecryptedPat)
+- **失敗時**: 暗号化または書き込みに失敗しても、`enc` を変えずに `v` を返す。次の読み出しで、もう一度この遷移が起きる
+- **根拠**: `src/shared/patStorage.ts:103-140`(loadDecryptedPat)
 
 <a id="cr-t07"></a>
 
@@ -213,9 +213,9 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 - **契機**: 読み出しの [CR-T01](#cr-t01) の後
 - **事前条件**: `readPat(snap) = (none, discard)`
-- **事後条件**: `enc' = none`。呼び出し元に `none` を返す
+- **事後条件**: `enc' = none`、`local.viewerLogin' = none`、`local.viewerLoginPatKey' = none`。呼び出し元に `none` を返す
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:129-137`(clearEncryptedPat)
+- **根拠**: `src/shared/patStorage.ts:103-140`(loadDecryptedPat)
 - **補足**: 捨てたことを知らせる専用の表示はない。設定画面では「未設定」、手動更新では PAT を読めないというエラーとして現れる
 
 <a id="cr-t08"></a>
@@ -226,7 +226,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `snap.cur = none ∨ snap.enc = none`
 - **事後条件**: `cur' = t`。`snap.cur ≠ none` なら、同じ書き込みで `prev' = snap.cur`
 - **不変**: ほかすべて。`snap.cur = none` なら `prev` も変わらない
-- **根拠**: `src/shared/patStorage.ts:153-168`(rotateEncryptedPatForStartup)
+- **根拠**: `src/shared/patStorage.ts:155-170`(rotateEncryptedPatForStartup)
 - **補足**: `t` は、この動作が始まった時刻である
 
 <a id="cr-t09"></a>
@@ -237,7 +237,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `snap.cur ≠ none ∧ snap.enc ≠ none ∧ Dec(snap.enc, snap.cur) ≠ fail`
 - **事後条件**: 1 回の書き込みで `enc' = Enc(Dec(snap.enc, snap.cur), t)`、`prev' = snap.cur`、`cur' = t`
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:170-176`(rotateEncryptedPatForStartup)
+- **根拠**: `src/shared/patStorage.ts:172-178`(rotateEncryptedPatForStartup)
 
 <a id="cr-t10"></a>
 
@@ -247,7 +247,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 - **事前条件**: `snap.cur ≠ none ∧ snap.enc ≠ none ∧ Dec(snap.enc, snap.cur) = fail`
 - **事後条件**: [CR-D09](#cr-d09) で整形したエラーを `console.error` に出す
 - **不変**: ほかすべて
-- **根拠**: `src/shared/patStorage.ts:170`(decryptPat)、`src/background/eventListeners.ts:27-29`(rotateEncryptedPatForStartup)
+- **根拠**: `src/shared/patStorage.ts:172`(decryptPat)、`src/background/eventListeners.ts:39-41`(rotateEncryptedPatForStartup)
 - **補足**: ここでは `prev` を試さない。次の読み出しが [CR-T06](#cr-t06) か [CR-T07](#cr-t07) で処理する
 
 ## 4. 不変条件と性質
@@ -293,9 +293,8 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 ### CR-I05 保存した PAT は、削除するか上書きするまで読み出せる
 
-- **判定**: 不成立(逐次で、書き込みが失敗しなければ成立)
-- **反例 1**: 読み出しが、復号できない古い `enc` を読む。設定画面が新しい PAT を保存する。読み出しが [CR-T07](#cr-t07) で `none` を書く。
-- **反例 2**: 保存領域への書き込みが失敗する([KG-13](90-known-gaps.md#kg-13))。
+- **判定**: 不成立(逐次なら成立)
+- **反例**: 読み出しが、復号できない古い `enc` を読む。設定画面が新しい PAT を保存する。読み出しが [CR-T07](#cr-t07) で `none` を書く。
 
 <a id="cr-i06"></a>
 
@@ -304,7 +303,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 拡張が `sync` と `local` に書く値に、平文の PAT は含まれない。
 
 - **判定**: 成立
-- **理由**: PAT を保存する経路は [CR-T03](#cr-t03)、[CR-T06](#cr-t06)、[CR-T09](#cr-t09) だけで、書くのは `Enc` の結果である。設定画面が `sync` に書く項目に PAT は含まれない(`src/options/optionsApp.tsx:183-194`(handleSubmit))。
+- **理由**: PAT を保存する経路は [CR-T03](#cr-t03)、[CR-T06](#cr-t06)、[CR-T09](#cr-t09) だけで、書くのは `Enc` の結果である。設定画面が `sync` に書く項目に PAT は含まれない(`src/options/optionsApp.tsx:195-239`(handleSubmit))。
 - **限界**: 鍵の元になる `cur` と `prev` は、暗号文と同じ `local` に平文で入る。`local` を読める相手は PAT を復号できるので、この性質は PAT の秘密を守ることを意味しない。
 
 <a id="cr-i07"></a>
@@ -313,5 +312,6 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 `enc = none ⇒ local.viewerLoginPatKey = none`
 
-- **判定**: 不成立
-- **反例**: 監視サイクルを 1 回終えてから [CR-T04](#cr-t04) を行う。`local.viewerLoginPatKey = Hash(p)` が残る([KG-15](90-known-gaps.md#kg-15))。
+- **判定**: 条件つき成立。v1.2.1 までの版が残した値を除く。残った値は、次に PAT を削除したときに消える
+- **理由**: `enc` を `none` にするのは [CR-T04](#cr-t04) と [CR-T07](#cr-t07) だけで、どちらも同時に `none` にする。監視サイクルは、PAT が保存されているときだけ書く([WC-T08](04-watch-cycle.md#wc-t08))。
+- **限界**: CR-T07 はロックを使わないので、監視サイクルの書き込みと重なると残ることがある。

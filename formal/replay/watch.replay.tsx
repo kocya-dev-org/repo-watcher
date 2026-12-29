@@ -8,7 +8,6 @@ import { loadTraces } from './itf';
 
 type GhItem = { state: 'absent' | 'open' | 'closed' | 'gone'; created: number; updated: number };
 type Notif = { kinds: Set<string>; detectedAt: number };
-type Snapshot = { notifs: Map<string, Notif>; readIds: Set<string>; runs: string; notifyIssues: boolean };
 /** watch_replay.qnt の状態のうち、突き合わせに使うもの。 */
 type State = {
   act: { name: string; node: string; ok: boolean };
@@ -16,11 +15,19 @@ type State = {
   gh: Map<string, GhItem>;
   ghRun: string;
   notifyIssues: boolean;
-  local: { notifs: Map<string, Notif>; readIds: Set<string>; badge: number; runs: string; lastChecked: number };
+  local: {
+    notifs: Map<string, Notif>;
+    readIds: Set<string>;
+    badge: number;
+    runs: string;
+    lastChecked: number;
+    processed: Map<string, number>;
+  };
   badgeText: number;
-  cycle: { stage: string; work: Map<string, Notif> };
-  popup: { phase: string; view: Snapshot; waiting: boolean };
-  restore: { phase: string };
+  cycle: { stage: string; ids: Set<string> };
+  popup: { phase: string; notifs: Map<string, Notif>; readIds: Set<string>; notifyIssues: boolean; waiting: boolean };
+  restoring: string;
+  pruning: boolean;
 };
 
 type PendingRequest = {
@@ -54,15 +61,22 @@ vi.mock('../../src/background/security', async (importOriginal) => ({
   buildPatCacheKey: async () => 'pat-hash',
 }));
 
-/** モデルの時刻 1 は 1 日。端末の時刻には 0.5 秒の端数を付け、秒への切り捨て(WC-D01)も確かめる。 */
+/**
+ * モデルの時刻 1 は 1 日。
+ *
+ * 端末の時刻は、GitHub で更新が起きる時刻(その日の 0 時)より 30.5 秒後にする。検索の範囲は 1 分重なるので、
+ * 次の基準時刻は、モデルと同じく「検索した時刻の更新を、次の検索でもう一度見つける」位置になる。
+ */
 const DAY = 24 * 60 * 60 * 1000;
+const DEVICE_DELAY = 30_500;
 const EPOCH = Date.UTC(2026, 0, 1);
-/** モデルの RETENTION = 2 に端数の分を足す。 */
+/** モデルの RETENTION = 2。ちょうど 2 日の通知が残り、3 日の通知が消えるように、間の値にする。 */
 const RETENTION_DAYS = 2.5;
 
 const toDate = (time: number) => new Date(EPOCH + time * DAY);
 const toIso = (time: number) => toDate(time).toISOString().replace('.000Z', 'Z');
-const toTime = (iso: string) => (new Date(iso).getTime() - EPOCH) / DAY;
+/** 実際の時刻を、それ以前で最も近いモデルの時刻に直す。 */
+const toTime = (iso: string) => Math.floor((new Date(iso).getTime() - EPOCH) / DAY);
 const isPr = (id: string) => id.startsWith('P');
 
 /**
@@ -115,8 +129,7 @@ class Replay {
     };
     await this.startServiceWorker();
     // モデルの初期状態は、最初の起動処理が終わった後である
-    await this.releaseBackground('restore', 'local.get');
-    await this.releaseBackground('restore', 'sync.get');
+    await this.browser.runLocked(this.background, 'restore');
   }
 
   private async startServiceWorker() {
@@ -136,15 +149,6 @@ class Replay {
       throw new Error('popup が開いていない');
     }
     return this.popup;
-  }
-
-  /** popup の先頭の操作と、それに続くバッジの変更を実行する。 */
-  private async releasePopup(flow: string, label: string) {
-    const { context } = this.openedPopup();
-    await this.browser.release(context, flow, label);
-    if (label.endsWith('.set')) {
-      await this.browser.release(context, flow, 'badge');
-    }
   }
 
   private async click(selector: string, flow: string) {
@@ -190,7 +194,7 @@ class Replay {
 
   async step(previous: State, state: State) {
     const { name, node, ok } = state.act;
-    vi.setSystemTime(EPOCH + state.now * DAY + 500);
+    vi.setSystemTime(EPOCH + state.now * DAY + DEVICE_DELAY);
 
     switch (name) {
       case 'tick':
@@ -230,14 +234,13 @@ class Replay {
         await this.browser.run(this.background, 'cycle', () => requests[0](ok));
         return;
       }
-      case 'cycleMerge':
+      case 'cycleList':
         await this.releaseBackground('cycle', 'local.get');
         return;
-      case 'cycleStatus':
-      case 'cycleStatusGone': {
+      case 'cycleStatus': {
         const requests = network.graphql.splice(0);
         // 通知がなければ、状態を問い合わせない
-        expect(requests).toHaveLength(previous.cycle.work.size > 0 ? 1 : 0);
+        expect(requests).toHaveLength(previous.cycle.ids.size > 0 ? 1 : 0);
         await this.browser.run(this.background, 'cycle', () =>
           requests.forEach(({ variables, resolve }) =>
             resolve({
@@ -249,7 +252,7 @@ class Replay {
             }),
           ),
         );
-        break;
+        return;
       }
       case 'cycleFail': {
         const requests = network.graphql.splice(0);
@@ -260,24 +263,25 @@ class Replay {
         break;
       }
       case 'cycleSave':
-        await this.releaseBackground('cycle', 'local.set', !ok);
-        return;
-      case 'cycleCommit':
-        await this.releaseBackground('cycle', 'local.set');
+      case 'cycleSaveFail':
+        await this.browser.runLocked(this.background, 'cycle', name === 'cycleSaveFail');
         break;
       case 'swRestart':
         this.browser.kill(this.background);
         await this.startServiceWorker();
+        if (this.popup) {
+          await this.browser.connectPort(this.background, this.popup.context);
+        }
         if (previous.popup.waiting) {
           await this.deliverResponse(undefined);
         }
         return;
-      case 'restoreRead':
-        await this.releaseBackground('restore', 'local.get');
-        await this.releaseBackground('restore', 'sync.get');
-        return;
-      case 'restoreWrite':
-        await this.releaseBackground('restore', 'local.set');
+      case 'restore':
+        for (const flow of ['restore', 'settings']) {
+          if (this.background.pending.some((op) => op.flow === flow)) {
+            await this.browser.runLocked(this.background, flow);
+          }
+        }
         return;
       case 'popupOpen': {
         const container = document.createElement('div');
@@ -285,6 +289,7 @@ class Replay {
         this.popup = { context, container, root: createRoot(container) };
         document.body.appendChild(container);
         await this.browser.run(context, 'reload', () => this.popup?.root.render(<App />));
+        await this.browser.connectPort(this.background, context);
         return;
       }
       case 'popupClose': {
@@ -295,20 +300,14 @@ class Replay {
         container.remove();
         this.popup = null;
         this.browser.outbox.length = 0;
+        await this.browser.disconnectPort(this.background, context);
         return;
       }
-      case 'popupRead':
-        await this.releasePopup('reload', 'local.get');
-        await this.releasePopup('reload', 'sync.get');
+      case 'popupPrune':
+        await this.browser.runLocked(this.background, 'prune');
         return;
-      case 'popupApply':
-        // 後始末の書き込みより前に、反映の書き込みがあれば実行する
-        if (this.openedPopup().context.pending.filter((op) => op.label === 'local.set').length > 1) {
-          await this.releasePopup('reload', 'local.set');
-        }
-        return;
-      case 'popupCleanup':
-        await this.releasePopup('reload', 'local.set');
+      case 'popupLoad':
+        await this.browser.runLocked(this.openedPopup().context, 'reload');
         return;
       case 'popupToggle': {
         await this.selectTab(isPr(node) ? 'pullRequest' : 'issue');
@@ -317,7 +316,7 @@ class Replay {
         );
         const button = link?.closest('li')?.querySelector('button');
         await this.browser.run(this.openedPopup().context, 'toggle', () => button?.click());
-        await this.releasePopup('toggle', 'local.set');
+        await this.browser.runLocked(this.openedPopup().context, 'toggle');
         return;
       }
       case 'popupRefresh': {
@@ -332,6 +331,9 @@ class Replay {
       }
       case 'toggleNotifyIssues':
         await this.browser.writeSync({ notifyIssues: state.notifyIssues });
+        if (this.popup) {
+          await this.browser.release(this.popup.context, 'settings', 'sync.get');
+        }
         return;
       default:
         throw new Error(`再生できない遷移: ${name}`);
@@ -342,7 +344,7 @@ class Replay {
       const { response } = this.response;
       this.response = null;
       if (previous.popup.waiting) {
-        expect(response).toMatchObject({ ok: name === 'cycleCommit' });
+        expect(response).toMatchObject({ ok: name === 'cycleSave' });
         await this.deliverResponse(response);
       }
     }
@@ -358,6 +360,7 @@ class Replay {
       badgeCount?: number;
       workflowRuns?: { conclusion: string }[];
       lastCheckedAt: string;
+      processedUpdates?: Record<string, string>;
     };
     const notifications = local.notifications ?? [];
 
@@ -369,6 +372,7 @@ class Replay {
       badge: local.badgeCount ?? 0,
       runs: local.workflowRuns?.[0]?.conclusion ?? 'none',
       lastChecked: toTime(local.lastCheckedAt),
+      processed: Object.fromEntries(Object.entries(local.processedUpdates ?? {}).map(([id, at]) => [id, toTime(at)])),
       badgeText: this.browser.badgeText,
     }).toEqual({
       notifs: Object.fromEntries(
@@ -381,24 +385,32 @@ class Replay {
       badge: state.local.badge,
       runs: state.local.runs,
       lastChecked: state.local.lastChecked,
+      processed: Object.fromEntries(state.local.processed),
       badgeText: state.badgeText > 0 ? String(state.badgeText) : '',
     });
     // ST-I01 と ST-I02。モデルは対応表で表すため、列の重複は実装の側で確かめる
     expect(new Set(notifications.map((item) => item.id)).size).toBe(notifications.length);
     expect(notifications.every((item) => item.id === item.sourceNodeId)).toBe(true);
 
+    // ST-D08。モデルが 1 つの遷移とみなす変更は、ロックの中で行われている
+    expect(this.browser.unlockedWrites).toEqual([]);
+
     // 進行中でない処理に、余分な操作が残っていないこと
     const flows = this.background.pending.map((op) => op.flow);
     if (state.cycle.stage === 'idle') {
       expect(flows).not.toContain('cycle');
     }
-    if (state.restore.phase === 'idle') {
+    if (state.restoring === 'none') {
       expect(flows).not.toContain('restore');
+      expect(flows).not.toContain('settings');
+    }
+    if (!state.pruning) {
+      expect(flows).not.toContain('prune');
     }
 
     if (state.popup.phase === 'loaded') {
       expect(this.openedPopup().context.pending).toEqual([]);
-      const { notifs, readIds, notifyIssues } = state.popup.view;
+      const { notifs, readIds, notifyIssues } = state.popup;
       const visible = [...notifs.keys()].filter((id) => isPr(id) || notifyIssues);
       expect(await this.readPopup()).toEqual(Object.fromEntries(visible.map((id) => [id, readIds.has(id)])));
     }

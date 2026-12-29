@@ -157,6 +157,14 @@
     "message": "Redefinir",
     "description": "Reset last checked button"
   },
+  "load_error": {
+    "message": "Falha ao carregar as configurações",
+    "description": "Settings load error message"
+  },
+  "load_retry": {
+    "message": "Tentar novamente",
+    "description": "Button to reload the settings"
+  },
   "save_submit": {
     "message": "Salvar",
     "description": "Save button"
@@ -200,6 +208,26 @@
   "repoDialog_add": {
     "message": "Adicionar",
     "description": "Repository add button"
+  },
+  "repoDialog_errorInvalid": {
+    "message": "Use o formato owner/repo: $repo$",
+    "description": "Invalid repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
+  },
+  "repoDialog_errorDuplicate": {
+    "message": "Listado mais de uma vez: $repo$",
+    "description": "Duplicated repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
   },
   "repoDialog_cancel": {
     "message": "Cancelar",
@@ -398,5 +426,9 @@
   "workflows_ok": { "message": "OK", "description": "Botão confirmar" },
   "workflows_resultSuccess": { "message": "Sucesso", "description": "Rótulo de sucesso" },
   "workflows_resultFailure": { "message": "Falha", "description": "Rótulo de falha" },
+  "workflows_resultInProgress": { "message": "Em andamento", "description": "Queued or running run label" },
+  "workflows_resultCancelled": { "message": "Cancelado", "description": "Cancelled run label" },
+  "workflows_resultSkipped": { "message": "Ignorado", "description": "Skipped run label" },
+  "workflows_resultOther": { "message": "Outro", "description": "Label for neutral and stale runs" },
   "popup_tabs_workflow": { "message": "Workflows", "description": "Aba de workflows" }
 }

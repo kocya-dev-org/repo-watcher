@@ -123,6 +123,7 @@ function setupChromeMock() {
           runtimeStartupListeners.push(fn);
         }),
       },
+      onConnect: { addListener: vi.fn() },
       onMessage: {
         addListener: vi.fn(
           (fn: (message: unknown, sender: unknown, sendResponse: (response: unknown) => void) => boolean | void) => {
@@ -911,6 +912,20 @@ describe('background notification logic helpers', () => {
     expect(stored?.sourceNodeId).toBe('octo/repo#42');
   });
 
+  it.each(['hi @viewer2', 'hi @viewer-bot', 'hi @viewer_corp', 'mail me@viewer.example'])(
+    'KG-08 「%s」は自分へのメンションにしない',
+    (body) => {
+      expect(hasMentionNotification({ ...baseNode, body }, lastCheckedAt, 'viewer')).toBe(false);
+    },
+  );
+
+  it.each(['@viewer', '(@viewer)', 'cc @viewer, please', '@viewer2 @viewer'])(
+    'KG-08 「%s」は自分へのメンションにする',
+    (body) => {
+      expect(hasMentionNotification({ ...baseNode, body }, lastCheckedAt, 'viewer')).toBe(true);
+    },
+  );
+
   it('hasMentionNotification は大文字小文字を区別せずメンションを検出する', () => {
     expect(hasMentionNotification({ ...baseNode, body: 'hello @VIEWER' }, lastCheckedAt, 'viewer')).toBe(true);
     expect(hasMentionNotification({ ...baseNode, body: 'hello @viewer' }, lastCheckedAt, 'VIEWER')).toBe(true);
@@ -1023,7 +1038,7 @@ describe('shared notification state helpers', () => {
     ]);
   });
 
-  it('reconcileNotificationState は同じ item の kind を統合しつつ既読を除去する', () => {
+  it('reconcileNotificationState は同じ item の kind を統合し、検知されなかった既読は残す', () => {
     const detectedNotifications: StoredNotification[] = [
       existingNotifications[0],
       {
@@ -1056,20 +1071,9 @@ describe('shared notification state helpers', () => {
 
     const reconciled = reconcileNotificationState(existingNotifications, ['ISSUE_2'], detectedNotifications);
 
-    expect(reconciled.notifications.map((notification) => notification.id)).toEqual(['ISSUE_1', 'PR_3']);
+    expect(reconciled.notifications.map((notification) => notification.id)).toEqual(['ISSUE_1', 'ISSUE_2', 'PR_3']);
     expect(reconciled.notifications[0]?.kinds).toEqual(['new', 'mention']);
-    expect(reconciled.readNotificationIds).toEqual([]);
-    expect(reconciled.badgeCount).toBe(2);
-    expect(reconciled.addedNotifications).toMatchObject([
-      {
-        id: 'ISSUE_1',
-        kinds: ['new', 'mention'],
-      },
-      {
-        id: 'PR_3',
-        kinds: ['thread'],
-      },
-    ]);
+    expect(reconciled.readNotificationIds).toEqual(['ISSUE_2']);
   });
 
   it('mergeStoredNotifications は updated を含む場合に new を除去する', () => {
@@ -1101,26 +1105,16 @@ describe('shared notification state helpers', () => {
     expect(merged.kinds).toEqual(['new', 'mention']);
   });
 
-  it('reconcileNotificationState は new から updated への置き換わりも追加通知として扱う', () => {
-    const reconciled = reconcileNotificationState(
-      existingNotifications,
-      [],
-      [
-        {
-          ...existingNotifications[0]!,
-          kinds: ['updated'],
-          detectedAt: '2026-03-21T10:05:00.000Z',
-        },
-      ],
-    );
+  it('KG-02 既読にした後の更新は、新しい未読の通知に置き換える', () => {
+    const update: StoredNotification = {
+      ...existingNotifications[0]!,
+      kinds: ['updated'],
+      detectedAt: '2026-03-21T10:05:00.000Z',
+    };
+    const reconciled = reconcileNotificationState(existingNotifications, ['ISSUE_1', 'ISSUE_2'], [update]);
 
-    expect(reconciled.notifications[0]?.kinds).toEqual(['updated']);
-    expect(reconciled.addedNotifications).toMatchObject([
-      {
-        id: 'ISSUE_1',
-        kinds: ['updated'],
-      },
-    ]);
+    expect(reconciled.notifications[0]).toEqual(update);
+    expect(reconciled.readNotificationIds).toEqual(['ISSUE_2']);
   });
 });
 
@@ -1141,6 +1135,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus / removeClosedNotifications は latestCommentUrl を保持する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1163,6 +1158,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は reviewDecision の未承認→承認を isApproved へ反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([['PR_1', true]]),
       isChangesRequestedByNodeId: new Map(),
@@ -1178,6 +1174,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は最新コメント数を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1192,6 +1189,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は reviewDecision の承認→取り消しを isApproved へ反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([['PR_1', false]]),
       isChangesRequestedByNodeId: new Map(),
@@ -1206,6 +1204,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は approved 対応表に無い通知の isApproved を変更しない', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1220,6 +1219,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は reviewDecision の CHANGES_REQUESTED を isChangesRequested へ反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([['PR_1', false]]),
       isChangesRequestedByNodeId: new Map([['PR_1', true]]),
@@ -1238,6 +1238,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は changes requested 対応表に無い通知の isChangesRequested を変更しない', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1252,6 +1253,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('removeClosedNotifications は残す通知へ isChangesRequested の最新値を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([['PR_1', true]]),
       isChangesRequestedByNodeId: new Map([['PR_1', false]]),
@@ -1271,6 +1273,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('removeClosedNotifications は残す通知へ承認取り消しを反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([['PR_1', false]]),
       isChangesRequestedByNodeId: new Map(),
@@ -1286,6 +1289,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('removeClosedNotifications は残す通知へ最新コメント数を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1300,6 +1304,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('removeClosedNotifications は close 済み通知を除外しつつ approved を最新化する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map([
         ['PR_1', true],
@@ -1324,6 +1329,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は isDraft の解除を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1338,6 +1344,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は isDraft の付与を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1352,6 +1359,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('applyLatestResultStatus は draft 対応表に無い通知の isDraft を変更しない', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),
@@ -1366,6 +1374,7 @@ describe('WATCH_NOTIFICATION_STATUS_QUERY 由来の approved 状態反映', () =
 
   it('removeClosedNotifications は残す通知へ isDraft の最新値を反映する', () => {
     const latestStatus: LatestNotificationStatus = {
+      unresolvedNodeIds: new Set<string>(),
       openNodeIds: new Set(['PR_1']),
       isApprovedByNodeId: new Map(),
       isChangesRequestedByNodeId: new Map(),

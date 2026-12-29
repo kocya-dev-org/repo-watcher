@@ -6,11 +6,14 @@
  */
 import { registerEventListeners } from './eventListeners';
 import { checkLatestReleaseOnce } from './releaseCheck';
+import { sanitizeError } from './security';
 import { restoreBadge } from './watchCycle';
 
 export type { WatchTargetRepo } from '../shared/repositories';
 
 registerEventListeners();
 
-void restoreBadge();
+void restoreBadge().catch((err) => {
+  console.error('restoring badge failed', sanitizeError(err));
+});
 void checkLatestReleaseOnce();

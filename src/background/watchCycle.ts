@@ -5,54 +5,43 @@ import {
   applyThreadNotificationKinds,
   buildRepoQuery,
   collectNotifications,
-  getUpdatedPullRequestIds,
+  collectProcessedUpdates,
   computeCommentCount,
+  excludeProcessedUpdates,
+  getUpdatedPullRequestIds,
   removeClosedNotifications,
+  resolveNextLastCheckedAt,
+  toUtcIsoSeconds,
   type IssueOrPullRequestNode,
   type LatestNotificationStatus,
   type PullRequestReviewThreadsNode,
   type WatchSearchTarget,
 } from './watchLogic';
 import { buildPatCacheKey, sanitizeError } from './security';
+import { createServerClock, type ServerClock } from './serverClock';
 import { loadDecryptedPat } from '../shared/patStorage';
 import {
-  calculateUnreadCount,
-  formatBadgeText,
-  filterNotificationsByDraftSetting,
-  filterNotificationsByIssueSettings,
   reconcileNotificationState,
   removeExpiredNotifications,
   type StoredNotification,
 } from '../shared/notifications';
-import type { WatchTargetRepo } from '../shared/repositories';
+import { updateNotificationStore, withStoreLock } from '../shared/notificationStore';
+import { getRepoKey, isValidRepo, type WatchTargetRepo } from '../shared/repositories';
+import { loadLocalRuntimeStorage, saveLocalRuntimeStorage, type LocalRuntimeStorage } from '../shared/runtimeStorage';
+import { MIN_INTERVAL_MINUTES } from '../shared/settings';
+import { loadSyncSettings, type SyncSettings } from '../shared/syncSettings';
+import { getWorkflowKey, type WorkflowRunResult } from '../shared/workflows';
+import { fetchLatestWorkflowRun } from '../shared/githubWorkflows';
 import {
   GET_VIEWER_QUERY,
   WATCH_ISSUES_AND_PRS_QUERY,
   WATCH_NOTIFICATION_STATUS_QUERY,
   WATCH_REVIEW_THREADS_QUERY,
 } from './queries';
-import { loadLocalRuntimeStorage, saveLocalRuntimeStorage, type LocalRuntimeStorage } from './runtimeStorage';
 import { debugLog } from './logging';
-import { DEFAULT_EXPIRED_RETENTION_DAYS, DEFAULT_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES } from '../shared/settings';
-import type { WatchTargetWorkflow, WorkflowRunResult } from '../shared/workflows';
-import { isWorkflowFailure } from '../shared/workflows';
-import { fetchLatestWorkflowRun } from '../shared/githubWorkflows';
 
 /** PAT を設定済みの GitHub GraphQL クライアント。 */
 type GithubGraphqlClient = ReturnType<typeof graphql.defaults>;
-
-type SyncSettings = {
-  repos: WatchTargetRepo[];
-  workflows: WatchTargetWorkflow[];
-  intervalMinutes: number;
-  isWatchPaused: boolean;
-  notifyDraftPr: boolean;
-  autoRemoveClosed: boolean;
-  notifyIssues: boolean;
-  notifyAssignedIssuesOnly: boolean;
-  autoRemoveExpired: boolean;
-  expiredRetentionDays: number;
-};
 
 /** 1 件以上の要素を持つことが型で保証されたリポジトリ一覧。 */
 type NonEmptyRepos = [WatchTargetRepo, ...WatchTargetRepo[]];
@@ -102,8 +91,6 @@ export const WATCH_ALARM_NAME = 'repo-watcher-watch';
 
 /** 通知元 node の状態をまとめて問い合わせるときの 1 リクエストあたり件数。 */
 const NOTIFICATION_STATUS_CHUNK_SIZE = 50;
-/** 未読件数バッジの背景色。 */
-const BADGE_BACKGROUND_COLOR = '#d93025';
 
 const INITIAL_RUNTIME_STATE: RuntimeState = {
   viewerLogin: null,
@@ -148,12 +135,20 @@ export function resetRuntimeState() {
  *
  * 設定で保存された PAT を Authorization ヘッダーに設定して返す。
  * @param pat GitHub Personal Access Token
+ * @param clock 応答から GitHub の時刻とのずれを測る時計。測らないなら省略する
  * @returns GraphQL クライアント
  */
-function createGithubClient(pat: string): GithubGraphqlClient {
+function createGithubClient(pat: string, clock?: ServerClock): GithubGraphqlClient {
   return graphql.defaults({
     headers: {
       authorization: `bearer ${pat}`,
+    },
+    request: {
+      fetch: async (url: string, init?: RequestInit) => {
+        const response = await fetch(url, init);
+        clock?.observe(response.headers.get('date'), Date.now());
+        return response;
+      },
     },
   });
 }
@@ -186,6 +181,45 @@ async function searchIssuesAndPullRequests(
 }
 
 /**
+ * `nodes(ids:)` を実行する。
+ *
+ * 削除された項目があると GitHub は `errors` を付けて応答し、クライアントは例外を投げる。
+ * 項目ごとのエラーだけなら、取得できた分を使って続ける。
+ * @param client GraphQL クライアント
+ * @param query 実行するクエリ
+ * @param variables クエリの変数
+ * @returns 取得した項目 (取得できなければ null) と、存在しない以外の理由で一部または全部を取得できなかった位置とその理由の一覧
+ */
+async function queryNodes<T>(
+  client: GithubGraphqlClient,
+  query: string,
+  variables: Record<string, string[]>,
+): Promise<{ nodes: (T | null)[]; failures: { index: number; type?: string }[] }> {
+  try {
+    const result = await client<{ nodes?: (T | null)[] }>(query, variables);
+    return { nodes: result.nodes ?? [], failures: [] };
+  } catch (error) {
+    const { data, errors } = (error ?? {}) as {
+      data?: { nodes?: (T | null)[] | null } | null;
+      errors?: { type?: string; path?: (string | number)[] }[];
+    };
+    const isPartial =
+      Array.isArray(data?.nodes) &&
+      Array.isArray(errors) &&
+      errors.every(({ path }) => path?.[0] === 'nodes' && typeof path[1] === 'number');
+    if (!isPartial) {
+      throw error;
+    }
+
+    debugLog('nodes query partially failed', sanitizeError(error));
+    const failures = errors
+      .filter(({ type }) => type !== 'NOT_FOUND')
+      .map(({ type, path }) => ({ index: path?.[1] as number, type }));
+    return { nodes: data?.nodes ?? [], failures };
+  }
+}
+
+/**
  * 外部例外をユーザー向けの短いエラーメッセージへ変換する。
  * @param error 捕捉した例外
  * @returns 表示用エラーメッセージ
@@ -212,56 +246,6 @@ function hydrateRuntimeState(localState: LocalRuntimeStorage) {
 }
 
 /**
- * sync storage から監視対象リポジトリと監視設定を読み込む。
- * @returns sync storage 上の監視設定
- */
-export async function loadSyncSettings(): Promise<SyncSettings> {
-  return new Promise((resolve) => {
-    chrome.storage.sync.get(
-      {
-        repos: [],
-        workflows: [],
-        intervalMinutes: DEFAULT_INTERVAL_MINUTES,
-        isWatchPaused: false,
-        notifyDraftPr: true,
-        autoRemoveClosed: true,
-        notifyIssues: true,
-        notifyAssignedIssuesOnly: false,
-        autoRemoveExpired: true,
-        expiredRetentionDays: DEFAULT_EXPIRED_RETENTION_DAYS,
-      },
-      (items: {
-        repos?: unknown;
-        workflows?: unknown;
-        intervalMinutes?: unknown;
-        isWatchPaused?: unknown;
-        notifyDraftPr?: unknown;
-        autoRemoveClosed?: unknown;
-        notifyIssues?: unknown;
-        notifyAssignedIssuesOnly?: unknown;
-        autoRemoveExpired?: unknown;
-        expiredRetentionDays?: unknown;
-      }) => {
-        const settings: SyncSettings = {
-          repos: items.repos as WatchTargetRepo[],
-          workflows: Array.isArray(items.workflows) ? (items.workflows as WatchTargetWorkflow[]) : [],
-          intervalMinutes: Number(items.intervalMinutes) || DEFAULT_INTERVAL_MINUTES,
-          isWatchPaused: Boolean(items.isWatchPaused),
-          notifyDraftPr: items.notifyDraftPr === undefined ? true : Boolean(items.notifyDraftPr),
-          autoRemoveClosed: items.autoRemoveClosed === undefined ? true : Boolean(items.autoRemoveClosed),
-          notifyIssues: items.notifyIssues === undefined ? true : Boolean(items.notifyIssues),
-          notifyAssignedIssuesOnly: Boolean(items.notifyAssignedIssuesOnly),
-          autoRemoveExpired: items.autoRemoveExpired === undefined ? true : Boolean(items.autoRemoveExpired),
-          expiredRetentionDays: Number(items.expiredRetentionDays) || DEFAULT_EXPIRED_RETENTION_DAYS,
-        };
-
-        resolve(settings);
-      },
-    );
-  });
-}
-
-/**
  * 不足している設定項目をユーザー向けエラーメッセージへ整形する。
  * @param syncSettings sync storage から読んだ設定
  * @param pat 復号済み PAT
@@ -273,7 +257,7 @@ function getIncompleteSettingsError(syncSettings: SyncSettings, pat: string | nu
   if (!pat) {
     reasons.push('PAT が未設定か読み出せません。');
   }
-  if (!Array.isArray(syncSettings.repos) || syncSettings.repos.length === 0) {
+  if (syncSettings.repos.length === 0) {
     reasons.push('監視対象リポジトリが未設定です。');
   }
 
@@ -291,11 +275,11 @@ async function loadSettings(): Promise<{ settings: WatchSettings | null; errorMe
   const syncSettings = await loadSyncSettings();
   const pat = await loadDecryptedPat();
 
-  if (!pat || !Array.isArray(syncSettings.repos) || syncSettings.repos.length === 0) {
+  if (!pat || syncSettings.repos.length === 0) {
     const errorMessage = getIncompleteSettingsError(syncSettings, pat);
     debugLog('load settings failed: incomplete settings', {
       pat: !!pat,
-      reposCount: Array.isArray(syncSettings.repos) ? syncSettings.repos.length : 'invalid',
+      reposCount: syncSettings.repos.length,
       errorMessage,
     });
     return {
@@ -304,10 +288,12 @@ async function loadSettings(): Promise<{ settings: WatchSettings | null; errorMe
     };
   }
 
+  const repoKeys = new Set(syncSettings.repos.filter(isValidRepo).map(({ owner, name }) => getRepoKey(owner, name)));
   return {
     settings: {
       ...syncSettings,
       repos: syncSettings.repos as NonEmptyRepos,
+      workflows: syncSettings.workflows.filter(({ owner, name }) => repoKeys.has(getRepoKey(owner, name))),
       pat,
     },
     errorMessage: null,
@@ -321,37 +307,6 @@ async function loadSettings(): Promise<{ settings: WatchSettings | null; errorMe
 export async function isScheduledWatchPaused(): Promise<boolean> {
   const syncSettings = await loadSyncSettings();
   return syncSettings.isWatchPaused;
-}
-
-/**
- * 直近の監視実行時刻 (ISO8601) をストレージとランタイム状態に保存する。
- * @param iso ISO8601 形式の日時文字列
- */
-async function saveLastCheckedAt(iso: string) {
-  updateRuntimeState({ lastCheckedAt: iso });
-  await saveLocalRuntimeStorage({ lastCheckedAt: iso });
-}
-
-/**
- * 拡張機能アイコン上のバッジ表示を更新する。
- *
- * 0 件のときはバッジ文字列を空にして非表示にする。
- * @param count バッジに表示する未読通知数
- */
-function setBadge(count: number) {
-  chrome.action.setBadgeText({ text: formatBadgeText(count) });
-  if (count > 0) {
-    chrome.action.setBadgeBackgroundColor({ color: BADGE_BACKGROUND_COLOR });
-  }
-}
-
-/**
- * Date を秒精度の UTC ISO8601 文字列へ変換する。
- * @param value 変換対象の日時
- * @returns ミリ秒を除いた UTC 文字列
- */
-function toUtcIsoSeconds(value: Date): string {
-  return value.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 /**
@@ -387,78 +342,71 @@ async function ensureViewerLogin(
     viewerLogin: result.viewer.login,
     viewerLoginPatKey: patCacheKey,
   });
-  await saveLocalRuntimeStorage({
-    viewerLogin: result.viewer.login,
-    viewerLoginPatKey: patCacheKey,
+  await withStoreLock(async () => {
+    // 問い合わせている間に PAT が削除または変更されていれば、残さない
+    if ((await loadDecryptedPat()) === pat) {
+      await saveLocalRuntimeStorage({ viewerLogin: result.viewer.login, viewerLoginPatKey: patCacheKey });
+    }
   });
   return result.viewer.login;
 }
 
 /**
- * 現在の API 結果で open 扱いの通知元 node と approved 状態を取得する。
+ * 通知元 node の open/closed と approved などの状態を取得する。
  *
- * open/closed に依存せず、PullRequest の `reviewDecision` から approved 状態を持ち帰る。
+ * 削除された項目は open に含めず、close した項目と同じように扱う。
  * @param client GraphQL クライアント
- * @param notifications 状態確認したい通知一覧
- * @returns 最新 API 結果に基づく open node ID 集合と approved 対応表
+ * @param nodeIds 状態を確認する node ID 一覧
+ * @returns 最新 API 結果に基づく open node ID 集合と approved などの対応表
  */
-async function fetchLatestOpenNotificationNodeIds(
+async function fetchLatestNotificationStatus(
   client: GithubGraphqlClient,
-  notifications: StoredNotification[],
+  nodeIds: string[],
 ): Promise<LatestNotificationStatus> {
-  const nodeIds = Array.from(
-    new Set(
-      notifications
-        .map((notification) => notification.sourceNodeId)
-        .filter((nodeId): nodeId is string => Boolean(nodeId)),
-    ),
-  );
-
-  if (nodeIds.length === 0) {
-    return {
-      openNodeIds: new Set<string>(),
-      isApprovedByNodeId: new Map<string, boolean>(),
-      isChangesRequestedByNodeId: new Map<string, boolean>(),
-      isDraftByNodeId: new Map<string, boolean>(),
-      commentCountByNodeId: new Map<string, number>(),
-    };
-  }
-
-  const openNodeIds = new Set<string>();
-  const isApprovedByNodeId = new Map<string, boolean>();
-  const isChangesRequestedByNodeId = new Map<string, boolean>();
-  const isDraftByNodeId = new Map<string, boolean>();
-  const commentCountByNodeId = new Map<string, number>();
+  const status: LatestNotificationStatus = {
+    openNodeIds: new Set(),
+    unresolvedNodeIds: new Set(),
+    isApprovedByNodeId: new Map(),
+    isChangesRequestedByNodeId: new Map(),
+    isDraftByNodeId: new Map(),
+    commentCountByNodeId: new Map(),
+  };
 
   for (let index = 0; index < nodeIds.length; index += NOTIFICATION_STATUS_CHUNK_SIZE) {
     const chunk = nodeIds.slice(index, index + NOTIFICATION_STATUS_CHUNK_SIZE);
-    const result = await client(WATCH_NOTIFICATION_STATUS_QUERY, {
+    const { nodes, failures } = await queryNodes<NotificationStatusNode>(client, WATCH_NOTIFICATION_STATUS_QUERY, {
       nodeIds: chunk,
     });
 
-    for (const node of ((result as { nodes?: NotificationStatusNode[] }).nodes ?? []) as NotificationStatusNode[]) {
-      if (
-        (node.__typename === 'Issue' || node.__typename === 'PullRequest') &&
-        typeof node.id === 'string' &&
-        node.id.length > 0
-      ) {
-        if (node.closed === false) {
-          openNodeIds.add(node.id);
-        }
-        if (node.__typename === 'PullRequest') {
-          // 承認取り消しも反映するため true/false を必ず確定させる
-          isApprovedByNodeId.set(node.id, node.reviewDecision === 'APPROVED');
-          // approved と排他になるよう変更要求も true/false を必ず確定させる
-          isChangesRequestedByNodeId.set(node.id, node.reviewDecision === 'CHANGES_REQUESTED');
-          // ドラフト解除/付与も反映するため true/false を必ず確定させる
-          isDraftByNodeId.set(node.id, node.isDraft === true);
-        }
-        commentCountByNodeId.set(node.id, computeCommentCount(node as IssueOrPullRequestNode));
+    for (const [nodeIndex, node] of nodes.entries()) {
+      // 一部の値だけを取得できなかった項目も、取得できた値と見分けられないので、前回の状態を残す
+      if (failures.some(({ index: failedIndex }) => failedIndex === nodeIndex)) {
+        status.unresolvedNodeIds.add(chunk[nodeIndex]);
+        continue;
       }
+      if (
+        (node?.__typename !== 'Issue' && node?.__typename !== 'PullRequest') ||
+        typeof node.id !== 'string' ||
+        node.id.length === 0
+      ) {
+        continue;
+      }
+      if (node.closed === false) {
+        status.openNodeIds.add(node.id);
+      }
+      if (node.__typename === 'PullRequest') {
+        // 承認取り消しも反映するため true/false を必ず確定させる
+        status.isApprovedByNodeId.set(node.id, node.reviewDecision === 'APPROVED');
+        // approved と排他になるよう変更要求も true/false を必ず確定させる
+        status.isChangesRequestedByNodeId.set(node.id, node.reviewDecision === 'CHANGES_REQUESTED');
+        // ドラフト解除/付与も反映するため true/false を必ず確定させる
+        status.isDraftByNodeId.set(node.id, node.isDraft === true);
+      }
+      status.commentCountByNodeId.set(node.id, computeCommentCount(node as IssueOrPullRequestNode));
     }
   }
 
-  return { openNodeIds, isApprovedByNodeId, isChangesRequestedByNodeId, isDraftByNodeId, commentCountByNodeId };
+  return status;
 }
 
 /**
@@ -508,6 +456,9 @@ async function fetchUpdatedIssuesAndPullRequests(
 
 /**
  * 自分へのメンションを含む未解決レビュー スレッドの新規コメントを検知する。
+ *
+ * 一時的な理由で調べられない PR があれば、次のサイクルで調べ直せるよう例外を投げる。
+ * 権限がない PR は、待っても調べられないので飛ばす。
  * @param client GraphQL クライアント
  * @param notifications 種別判定済みの通知一覧
  * @param issuesAndPrs 検索で取得した項目一覧
@@ -527,60 +478,132 @@ async function detectThreadNotifications(
     return notifications;
   }
 
-  const reviewResult = await client<{ nodes?: PullRequestReviewThreadsNode[] }>(WATCH_REVIEW_THREADS_QUERY, {
+  const { nodes, failures } = await queryNodes<PullRequestReviewThreadsNode>(client, WATCH_REVIEW_THREADS_QUERY, {
     prIds: updatedPullRequestIds,
   });
-  debugLog('WatchReviewThreads result', reviewResult);
+  debugLog('WatchReviewThreads result', { nodes, failures });
+  if (failures.some(({ type }) => type !== 'FORBIDDEN')) {
+    throw new Error('レビュースレッドを取得できませんでした。');
+  }
 
-  return applyThreadNotificationKinds(notifications, reviewResult.nodes ?? [], lastCheckedAt, viewerLogin);
+  const pullRequests = nodes.filter((node) => node !== null);
+  return applyThreadNotificationKinds(notifications, pullRequests, lastCheckedAt, viewerLogin);
+}
+
+/** 監視サイクルが GitHub から取得した、保存する前の結果。 */
+type WatchCycleOutcome = {
+  detectedNotifications: StoredNotification[];
+  /** 監視対象ワークフローごとの取得結果。キーは {@link getWorkflowKey}。 */
+  workflowResults: Map<string, PromiseSettledResult<WorkflowRunResult | null>>;
+  lastCheckedAt: string;
+  processedUpdates: Record<string, string>;
+};
+
+/**
+ * 検知した通知を保存済み状態と統合し、最新ステータスを反映して保存する。
+ *
+ * 通知と基準時刻は 1 回の書き込みで保存する。保存に失敗すれば基準時刻も進まないので、次のサイクルで検知し直す。
+ * @param client GraphQL クライアント
+ * @param settings サイクルの開始時に読んだ設定
+ * @param outcome GitHub から取得した結果
+ */
+async function persistWatchCycle(
+  client: GithubGraphqlClient,
+  settings: WatchSettings,
+  { detectedNotifications, workflowResults, lastCheckedAt, processedUpdates }: WatchCycleOutcome,
+): Promise<void> {
+  const { notifications: storedNotifications } = await loadLocalRuntimeStorage();
+  const statusNodeIds = new Set(
+    [...storedNotifications, ...detectedNotifications].map(({ sourceNodeId }) => sourceNodeId).filter(Boolean),
+  );
+  const latestStatus = await fetchLatestNotificationStatus(client, [...statusNodeIds]);
+
+  // 通信している間に popup や設定画面が変えた状態を消さないよう、最新の状態と設定に対して統合する
+  await updateNotificationStore((state, currentSettings) => {
+    const reconciled = reconcileNotificationState(
+      state.notifications,
+      state.readNotificationIds,
+      detectedNotifications,
+    );
+    const unresolvedNodeIds = new Set([
+      ...latestStatus.unresolvedNodeIds,
+      ...reconciled.notifications.map(({ sourceNodeId }) => sourceNodeId).filter((id) => id && !statusNodeIds.has(id)),
+    ]);
+    const notifications = (currentSettings.autoRemoveClosed ? removeClosedNotifications : applyLatestResultStatus)(
+      reconciled.notifications,
+      { ...latestStatus, unresolvedNodeIds },
+    );
+    const previousRuns = new Map(
+      state.workflowRuns.map((run) => [getWorkflowKey(run.owner, run.repo, run.workflowId), run]),
+    );
+    const workflowRuns = settings.workflows.flatMap((workflow) => {
+      const key = getWorkflowKey(workflow.owner, workflow.name, workflow.workflowId);
+      const result = workflowResults.get(key);
+      // 取得できなかったワークフローは前回の結果を残す
+      const run = result?.status === 'fulfilled' ? result.value : previousRuns.get(key);
+      return run ? [run] : [];
+    });
+
+    return {
+      readNotificationIds: reconciled.readNotificationIds,
+      ...excludeUnwatched({ notifications, workflowRuns }, settings, currentSettings),
+      lastCheckedAt,
+      processedUpdates,
+    };
+  });
 }
 
 /**
- * 検知した通知を保存済み状態と統合し、最新ステータスとバッジ数を確定させて保存する。
- * @param client GraphQL クライアント
- * @param settings 検証済みの監視設定
- * @param detectedNotifications 今回検知した通知一覧
- * @returns バッジ数
+ * 監視対象から外されたリポジトリとワークフローの記録を取り除く。
+ *
+ * リポジトリの改名で通知の名前が設定と違うことがあるため、設定にないものをすべて除くのではなく、
+ * 設定から外されたものだけを除く。
+ * @param state 通知と実行結果
+ * @param before 変更前の監視対象
+ * @param after 変更後の監視対象
+ * @returns 外された分を除いた通知と実行結果
  */
-async function reconcileAndPersistNotifications(
-  client: GithubGraphqlClient,
-  settings: WatchSettings,
-  detectedNotifications: StoredNotification[],
-  workflowRuns: WorkflowRunResult[],
-): Promise<{ badgeCount: number }> {
-  // 通信中に popup が既読化を書き込んでいる可能性があるため、統合前に最新状態を読み直す
-  const localState = await loadLocalRuntimeStorage();
-  const reconciled = reconcileNotificationState(
-    localState.notifications,
-    localState.readNotificationIds,
-    detectedNotifications,
+function excludeUnwatched(
+  state: Pick<LocalRuntimeStorage, 'notifications' | 'workflowRuns'>,
+  before: WatchTargets,
+  after: WatchTargets,
+): Pick<LocalRuntimeStorage, 'notifications' | 'workflowRuns'> {
+  const removedRepoKeys = listRemovedKeys(before.repos, after.repos, (repo) => getRepoKey(repo.owner, repo.name));
+  const removedWorkflowKeys = listRemovedKeys(before.workflows, after.workflows, (workflow) =>
+    getWorkflowKey(workflow.owner, workflow.name, workflow.workflowId),
   );
-  const latestStatus = await fetchLatestOpenNotificationNodeIds(client, reconciled.notifications);
-  const notificationsWithLatestStatus = settings.autoRemoveClosed
-    ? removeClosedNotifications(reconciled.notifications, latestStatus)
-    : applyLatestResultStatus(reconciled.notifications, latestStatus);
-  const badgeNotifications = filterNotificationsByIssueSettings(
-    filterNotificationsByDraftSetting(notificationsWithLatestStatus, settings.notifyDraftPr),
-    settings.notifyIssues,
-    settings.notifyAssignedIssuesOnly,
-  );
-  const workflowFailureCount = workflowRuns.filter((run) => isWorkflowFailure(run.conclusion)).length;
-  const badgeCount = calculateUnreadCount(badgeNotifications, []) + workflowFailureCount;
 
-  debugLog('watch cycle notification summary', {
-    addedNotifications: reconciled.addedNotifications.length,
-    badgeCount,
-    activeNotifications: latestStatus.openNodeIds.size,
-  });
+  return {
+    notifications: state.notifications.filter(({ owner, repo }) => !removedRepoKeys.has(getRepoKey(owner, repo))),
+    workflowRuns: state.workflowRuns.filter(
+      ({ owner, repo, workflowId }) =>
+        !removedRepoKeys.has(getRepoKey(owner, repo)) &&
+        !removedWorkflowKeys.has(getWorkflowKey(owner, repo, workflowId)),
+    ),
+  };
+}
 
-  await saveLocalRuntimeStorage({
-    notifications: notificationsWithLatestStatus,
-    workflowRuns,
-    readNotificationIds: reconciled.readNotificationIds,
-    badgeCount,
-  });
+type WatchTargets = Pick<SyncSettings, 'repos' | 'workflows'>;
 
-  return { badgeCount };
+/**
+ * 変更前にあり、変更後にないもののキーを返す。
+ * @param before 変更前の一覧
+ * @param after 変更後の一覧
+ * @param toKey 比較用のキーを返す関数
+ * @returns 取り除かれたもののキー
+ */
+function listRemovedKeys<T>(before: T[], after: T[], toKey: (item: T) => string): Set<string> {
+  const remainingKeys = new Set(after.map(toKey));
+  return new Set(before.map(toKey).filter((key) => !remainingKeys.has(key)));
+}
+
+/**
+ * 設定の変更で監視対象から外されたものの記録を取り除き、バッジ数を新しい設定で計算し直す。
+ * @param before 変更前の監視対象
+ * @param after 変更後の監視対象
+ */
+export async function applySettingsChange(before: WatchTargets, after: WatchTargets): Promise<void> {
+  await updateNotificationStore((state) => excludeUnwatched(state, before, after));
 }
 
 /**
@@ -589,8 +612,7 @@ async function reconcileAndPersistNotifications(
  * 1. 設定読み込み
  * 2. PR / Issue の検索
  * 3. 新規作成または更新 / メンション / Assignee コメント / レビュースレッドコメントの検知
- * 4. 通知ストアとバッジの更新
- * 5. `lastCheckedAt` の更新
+ * 4. 通知ストア、バッジ、`lastCheckedAt` の更新
  */
 async function runWatchCycle(): Promise<WatchCycleResult> {
   const { settings, errorMessage } = await loadSettings();
@@ -615,15 +637,27 @@ async function runWatchCycle(): Promise<WatchCycleResult> {
     viewerLogin,
   });
 
-  const [issuesAndPrs, workflowResults] = await Promise.all([
-    fetchUpdatedIssuesAndPullRequests(client, settings.repos, lastCheckedAt),
+  // 検索の後に起きた更新を次のサイクルで拾えるよう、通信の前に測る
+  const searchStartedAt = Date.now();
+  // 測った後に端末の時計が直されると、ずれは古くなる。検索の応答だけで測る
+  const clock = createServerClock();
+  const searchClient = createGithubClient(settings.pat, clock);
+  const [searchedNodes, workflowResults] = await Promise.all([
+    fetchUpdatedIssuesAndPullRequests(searchClient, settings.repos, lastCheckedAt),
     Promise.allSettled(settings.workflows.map((workflow) => fetchLatestWorkflowRun(workflow, settings.pat))),
   ]);
-  const workflowRuns = workflowResults.flatMap((result) => {
-    if (result.status === 'fulfilled') return result.value ? [result.value] : [];
-    debugLog('workflow run fetch failed', { message: toErrorMessage(result.reason) });
-    return [];
-  });
+  for (const result of workflowResults) {
+    if (result.status === 'rejected') {
+      debugLog('workflow run fetch failed', { message: toErrorMessage(result.reason) });
+    }
+  }
+  const searchedAt = clock.toServerTime(searchStartedAt);
+  const nextLastCheckedAt = resolveNextLastCheckedAt(lastCheckedAt, searchedAt);
+
+  // 基準時刻をリセットした後は、反映済みの更新も含めて調べ直す
+  const issuesAndPrs = localState.lastCheckedAt
+    ? excludeProcessedUpdates(searchedNodes, localState.processedUpdates)
+    : searchedNodes;
   const detectedAt = toUtcIsoSeconds(new Date());
   const collectedNotifications = collectNotifications(issuesAndPrs, lastCheckedAt, viewerLogin, detectedAt);
   const notificationsWithThreads = await detectThreadNotifications(
@@ -638,13 +672,19 @@ async function runWatchCycle(): Promise<WatchCycleResult> {
     (notification) => (notification.kinds?.length ?? 0) > 0,
   );
 
-  const { badgeCount } = await reconcileAndPersistNotifications(client, settings, detectedNotifications, workflowRuns);
+  await persistWatchCycle(client, settings, {
+    detectedNotifications,
+    workflowResults: new Map(
+      settings.workflows.map((workflow, index) => [
+        getWorkflowKey(workflow.owner, workflow.name, workflow.workflowId),
+        workflowResults[index],
+      ]),
+    ),
+    lastCheckedAt: nextLastCheckedAt,
+    processedUpdates: collectProcessedUpdates(searchedNodes, nextLastCheckedAt, searchedAt),
+  });
 
-  setBadge(badgeCount);
-
-  await saveLastCheckedAt(detectedAt);
-
-  debugLog('watch cycle completed', { detectedAt });
+  debugLog('watch cycle completed', { detectedAt, nextLastCheckedAt });
   return {
     status: 'completed',
   };
@@ -674,8 +714,7 @@ export function runWatchCycleOnce(): Promise<WatchCycleResult> {
  */
 export function setupAlarms() {
   loadSyncSettings().then((settings) => {
-    const intervalMinutes = settings?.intervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
-    const periodInMinutes = Math.max(MIN_INTERVAL_MINUTES, intervalMinutes);
+    const periodInMinutes = Math.max(MIN_INTERVAL_MINUTES, settings.intervalMinutes);
 
     chrome.alarms.clear(WATCH_ALARM_NAME, () => {
       chrome.alarms.create(WATCH_ALARM_NAME, {
@@ -687,25 +726,13 @@ export function setupAlarms() {
 
 /**
  * 起動時にストレージ上のバッジ数を復元する。
+ *
+ * 拡張機能の読み込み時だけ期限切れ通知を取り除き、滞留を防ぐ。
  */
-export async function restoreBadge() {
-  const localState = await loadLocalRuntimeStorage();
-  const settings = await loadSyncSettings();
-  // 拡張機能の読み込み時だけ期限切れ通知を取り除き、滞留を防ぐ
-  const storedNotifications = settings.autoRemoveExpired
-    ? removeExpiredNotifications(localState.notifications, new Date(), settings.expiredRetentionDays)
-    : localState.notifications;
-  const notifications = filterNotificationsByIssueSettings(
-    filterNotificationsByDraftSetting(storedNotifications, settings.notifyDraftPr),
-    settings.notifyIssues,
-    settings.notifyAssignedIssuesOnly,
-  );
-  const workflowFailureCount = localState.workflowRuns.filter((run) => isWorkflowFailure(run.conclusion)).length;
-  const badgeCount = calculateUnreadCount(notifications, localState.readNotificationIds) + workflowFailureCount;
-  if (storedNotifications.length !== localState.notifications.length) {
-    await saveLocalRuntimeStorage({ notifications: storedNotifications, badgeCount });
-  } else if (badgeCount !== localState.badgeCount) {
-    await saveLocalRuntimeStorage({ badgeCount });
-  }
-  setBadge(badgeCount);
+export async function restoreBadge(): Promise<void> {
+  await updateNotificationStore((state, settings) => ({
+    notifications: settings.autoRemoveExpired
+      ? removeExpiredNotifications(state.notifications, new Date(), settings.expiredRetentionDays)
+      : state.notifications,
+  }));
 }

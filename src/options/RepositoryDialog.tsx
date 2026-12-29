@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 
 import { COLORS } from '../shared/colors';
 import { getMessage } from '../shared/i18n';
-import { DEFAULT_REPO_COLOR, type WatchTargetRepo } from '../shared/repositories';
+import { DEFAULT_REPO_COLOR, getRepoKey, parseRepoText, type WatchTargetRepo } from '../shared/repositories';
 import { primaryButtonStyle, secondaryButtonStyle } from './buttonStyles';
 
 type RepositoryDialogProps = {
@@ -30,6 +30,40 @@ const RepositoryDialog: React.FC<RepositoryDialogProps> = ({ repos, onOk, onCanc
       color: repo.color ?? DEFAULT_REPO_COLOR,
     })),
   );
+
+  const [errors, setErrors] = useState<string[]>([]);
+
+  /**
+   * 入力を検査し、すべて正しければ確定する。空の行は無視する。
+   */
+  const handleOk = () => {
+    const validRepos: WatchTargetRepo[] = [];
+    const seenKeys = new Set<string>();
+    const nextErrors: string[] = [];
+
+    for (const { text, color } of editableRepos) {
+      if (text.trim().length === 0) {
+        continue;
+      }
+      const parsed = parseRepoText(text);
+      if (!parsed) {
+        nextErrors.push(t('repoDialog.errorInvalid', text.trim()));
+        continue;
+      }
+      const key = getRepoKey(parsed.owner, parsed.name);
+      if (seenKeys.has(key)) {
+        nextErrors.push(t('repoDialog.errorDuplicate', text.trim()));
+        continue;
+      }
+      seenKeys.add(key);
+      validRepos.push({ ...parsed, color });
+    }
+
+    setErrors(nextErrors);
+    if (nextErrors.length === 0) {
+      onOk(validRepos);
+    }
+  };
 
   const updateRepo = (index: number, patch: Partial<EditableRepository>) => {
     setEditableRepos((current) =>
@@ -103,6 +137,15 @@ const RepositoryDialog: React.FC<RepositoryDialogProps> = ({ repos, onOk, onCanc
             </button>
           </div>
         ))}
+        {errors.length > 0 && (
+          <div role="alert" style={{ color: COLORS.danger, overflowWrap: 'anywhere' }}>
+            {errors.map((error, index) => (
+              <p key={index} style={{ margin: '4px 0' }}>
+                {error}
+              </p>
+            ))}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
           <button
             type="button"
@@ -115,18 +158,7 @@ const RepositoryDialog: React.FC<RepositoryDialogProps> = ({ repos, onOk, onCanc
           <button type="button" onClick={onCancel} style={{ ...secondaryButtonStyle, cursor: 'pointer' }}>
             {t('repoDialog.cancel')}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              const validRepos = editableRepos.flatMap((repo) => {
-                const [owner = '', ...nameParts] = repo.text.trim().split('/');
-                const name = nameParts.join('/');
-                return owner && name ? [{ owner, name, color: repo.color }] : [];
-              });
-              onOk(validRepos);
-            }}
-            style={primaryButtonStyle}
-          >
+          <button type="button" onClick={handleOk} style={primaryButtonStyle}>
             {t('repoDialog.ok')}
           </button>
         </div>

@@ -27,7 +27,7 @@
 
 - 取得範囲から外れた担当者とコメントは、どの判定にも使われない。たとえば、前回の監視から 21 件以上のコメントが付いた項目では、古い側のコメントに書かれたメンションは検知されない。
 - 項目とコメントの作成者は、取得するが使わない。このため、閲覧者自身の作成や更新も検知する。これは不具合ではなく仕様である([KG-11](90-known-gaps.md#kg-11) の決定)。
-- **根拠**: `src/background/queries.ts:17-95`(WATCH_ISSUES_AND_PRS_QUERY)、`src/background/watchLogic.ts:42-67`(IssueOrPullRequestNode)
+- **根拠**: `src/background/queries.ts:17-95`(WATCH_ISSUES_AND_PRS_QUERY)、`src/background/watchLogic.ts:44-69`(IssueOrPullRequestNode)
 
 <a id="dt-d02"></a>
 
@@ -50,9 +50,9 @@
 3. `updated:><T>`。`T` は秒精度の ISO 8601 文字列
 
 - 意味は「`repos` のどれかに属し、open で、`updatedAt > T` の項目」である([EX-A01](09-external.md#ex-a01))。
-- 1 回の検索で得るのは最大 100 件で、続きは取得しない([KG-04](90-known-gaps.md#kg-04))。並び順は指定しない。
+- 1 回の検索で得るのは最大 100 件で、続きは取得しない。これは、GitHub API の制約のために検索件数を絞るもので、仕様である([KG-04](90-known-gaps.md#kg-04) の決定)。並び順は指定しない。
 - close された項目は検索に現れないため、close したこと自体は通知にならない。
-- **根拠**: `src/background/watchLogic.ts:166-172`(buildRepoQuery)、`src/background/queries.ts:21`(`first: 100`)
+- **根拠**: `src/background/watchLogic.ts:169-175`(buildRepoQuery)、`src/background/queries.ts:21`(`first: 100`)
 
 ## 3. 判定に使う述語
 
@@ -65,16 +65,18 @@
 `after(t, T) ⇔ t ≠ none ∧ t > T`
 
 - 等しい時刻は偽になる。日時として読めない文字列も偽になる。
-- **根拠**: `src/background/watchLogic.ts:137-143`(isDateAfter)
+- **根拠**: `src/background/watchLogic.ts:139-145`(isDateAfter)
 
 <a id="dt-d05"></a>
 
 ### DT-D05 メンションの有無 `mentions(text, viewer)`
 
-`mentions(text, viewer) ⇔ text ≠ none ∧ lower(text) は lower("@" + viewer) を部分文字列として含む`
+`mentions(text, viewer) ⇔ text ≠ none ∧ lower(text) に lower("@" + viewer) が現れ、その直前と直後の文字がどちらも isLoginChar でない`
 
-- 前後の文字は調べない。このため `viewer = "kohei"` のとき、`@kohei2` も真になる([KG-08](90-known-gaps.md#kg-08))。
-- **根拠**: `src/background/watchLogic.ts:151-157`(includesMention)
+- `isLoginChar(c)` は、`c` が英数字、`-`、`_` のどれかであることとする。文字列の端では偽とする。`_` を含めるのは、`@kohei_` のような別の名前と区別するためである。
+- `viewer = "kohei"` のとき、`@kohei2` と `user@kohei` は偽になる。`(@Kohei)` は真になる。
+- コード ブロックの中も調べる。GitHub がメンションと認める規則とは異なる場合がある。
+- **根拠**: `src/background/watchLogic.ts:153-160`(includesMention)
 
 <a id="dt-d06"></a>
 
@@ -82,7 +84,7 @@
 
 - `isNew(n, T) ⇔ after(n.createdAt, T)`
 - `isUpdated(n, T) ⇔ ¬after(n.createdAt, T) ∧ after(n.updatedAt, T)`
-- **根拠**: `src/background/watchLogic.ts:180-182`(isNewNotificationCandidate)、`:190-192`(isUpdatedNotificationCandidate)
+- **根拠**: `src/background/watchLogic.ts:183-185`(isNewNotificationCandidate)、`:193-195`(isUpdatedNotificationCandidate)
 
 <a id="dt-d07"></a>
 
@@ -95,7 +97,7 @@
 - 本文のメンションは、項目が新しいときだけ数える。既存の項目の本文を編集してメンションを足しても、`mention` は付かない(`updated` は付く)。
 - コメントは、編集された場合も数える。`T` より前からメンションがあるコメントを編集しただけでも真になる。
 - レビューコメントのメンションは数えない。
-- **根拠**: `src/background/watchLogic.ts:224-239`(hasMentionNotification)
+- **根拠**: `src/background/watchLogic.ts:227-242`(hasMentionNotification)
 
 <a id="dt-d08"></a>
 
@@ -106,7 +108,7 @@
 - ログイン名は大文字と小文字を区別して比べる。DT-D05 とは異なる。
 - レビューコメントは数えない。
 - 担当になったことだけでは `assignee` は付かない。
-- **根拠**: `src/background/watchLogic.ts:201-215`(hasAssigneeCommentNotification)
+- **根拠**: `src/background/watchLogic.ts:204-218`(hasAssigneeCommentNotification)
 
 <a id="dt-d09"></a>
 
@@ -119,7 +121,7 @@
 
 - コメントの編集は数えない。DT-D07 とは異なる。
 - スレッド内の最初のメンションが `T` より後の場合は、`thread` は付かない。次のサイクル以降に新しいコメントが付いたときに初めて付く。
-- **根拠**: `src/background/watchLogic.ts:262-286`(hasMentionThreadNotification)
+- **根拠**: `src/background/watchLogic.ts:265-289`(hasMentionThreadNotification)
 
 ## 4. 通知の組み立て
 
@@ -130,7 +132,7 @@
 - `commentCount(n)` は、Issue なら `n.comments.total`、PR なら `n.comments.total + Σ_{th ∈ n.reviewThreads} th.total` である。
 - `latestCommentUrl(n)` は、`n.comments.items` と全 `reviewThreads` の `items` のうち、`createdAt` が最大のコメントの `url` である。最大が複数あれば、この並びで最初のものを選ぶ。コメントがなければ `none` である。
 - PR のコメント数は末尾 20 スレッド分しか足さないため、スレッドが 21 以上あると実際より少なくなる。
-- **根拠**: `src/background/watchLogic.ts:96-107`(computeCommentCount)、`:117-129`(pickLatestCommentUrl)
+- **根拠**: `src/background/watchLogic.ts:98-109`(computeCommentCount)、`:119-131`(pickLatestCommentUrl)
 
 <a id="dt-d11"></a>
 
@@ -151,7 +153,7 @@
 | そのほか                           | `n` の同名の値                                                    |
 
 - リポジトリの情報がない項目からは通知を作らない。
-- **根拠**: `src/background/watchLogic.ts:296-338`(toStoredNotification)
+- **根拠**: `src/background/watchLogic.ts:299-341`(toStoredNotification)
 
 <a id="dt-d12"></a>
 
@@ -167,7 +169,7 @@
 | `assignee` | `isAssignee(n, T, viewer)` |
 
 - [DT-I01](#dt-i01) により、`new` を除く処理がここで働くことはない。
-- **根拠**: `src/background/watchLogic.ts:349-355`(resolveNotificationKinds)、`:367-397`(collectNotifications)
+- **根拠**: `src/background/watchLogic.ts:352-358`(resolveNotificationKinds)、`:370-400`(collectNotifications)
 
 <a id="dt-d13"></a>
 
@@ -180,7 +182,38 @@
 
 `threads` を問い合わせる対象は、`nodes` のうち `type = PullRequest ∧ id ≠ none ∧ after(updatedAt, T)` の項目である。対象がなければ問い合わせず、`threads = []` とする。
 
-- **根拠**: `src/background/watchLogic.ts:247-253`(getUpdatedPullRequestIds)、`:407-429`(applyThreadNotificationKinds)、`src/background/watchCycle.ts:518-536`(detectThreadNotifications)、`:637-639`(detectedNotifications)
+- **根拠**: `src/background/watchLogic.ts:250-256`(getUpdatedPullRequestIds)、`:410-432`(applyThreadNotificationKinds)、`src/background/watchCycle.ts:469-491`(detectThreadNotifications)、`:671-673`(detectedNotifications)
+
+<a id="dt-d14"></a>
+
+### DT-D14 反映済みの更新の除外 `unprocessed(nodes, P)`
+
+続けて行う検索の範囲は重なる([DT-D15](#dt-d15))。同じ更新を 2 回通知しないよう、反映済みの更新 `P = local.processedUpdates` を検索結果から除く。
+
+`unprocessed(nodes, P) = [n ∈ nodes : n.id = none ∨ P[n.id] ≠ n.updatedAt]`
+
+次のサイクルのために記録する値は、次のとおりである。`T'` は次の基準時刻、`S` は検索を送った時刻とする。
+
+`processed(nodes, T', S) = { n.id ↦ n.updatedAt : n ∈ nodes ∧ after(n.updatedAt, T') ∧ n.updatedAt < sec(S) }`
+
+- 検索と同じ秒の更新は記録しない。GitHub の時刻は秒精度なので、検索の後、同じ秒に起きた更新と区別できないためである。このため、検索と同じ秒の更新は、その間に既読にして取り除いていれば、もう一度通知される。漏らさないことを優先している。
+- `local.lastCheckedAt = none` のサイクルは、`P` を使わず、検索結果をすべて調べる。
+- **根拠**: `src/background/watchLogic.ts:556-561`(excludeProcessedUpdates)、`:573-584`(collectProcessedUpdates)
+
+<a id="dt-d15"></a>
+
+### DT-D15 次の基準時刻 `nextBaseline(T, S)`
+
+`T` は今回の基準時刻、`S` は検索を送った時刻を GitHub の時計に換算したもの([EX-D03](09-external.md#ex-d03))、`OVERLAP` は 60 秒とする。
+
+| 条件                                            | `nextBaseline(T, S)`       |
+| ----------------------------------------------- | -------------------------- |
+| `T ≤ S`                                         | `sec(max(T, S − OVERLAP))` |
+| `T > S`(時計のずれで基準時刻が未来になっている) | `sec(S − OVERLAP)`         |
+
+- 60 秒重ねるのは、更新が検索に反映されるまでの遅れ([EX-A04](09-external.md#ex-a04))を吸収するためである。
+- 重なった 60 秒の間に作られ、一度通知された項目が更新されると、項目の作成時刻が `T` より後のままなので、種別は `updated` ではなく `new` になる。
+- **根拠**: `src/background/watchLogic.ts:524`(SEARCH_OVERLAP_MS)、`:543-548`(resolveNextLastCheckedAt)
 
 ## 5. 性質
 

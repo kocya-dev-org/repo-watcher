@@ -18,7 +18,7 @@ npm run test:e2e
 | `watch-cycle.e2e.ts`    | 監視サイクル、検知、アラーム、service worker の起き直し(`spec/02`〜`06`、`09`) |
 | `popup.e2e.ts`          | popup の表示と操作(`spec/03`、`07`)                                            |
 | `options.e2e.ts`        | 設定画面と PAT(`spec/05`、`08`)                                                |
-| `known-gaps.e2e.ts`     | 既知の問題(`spec/90`)                                                          |
+| `fixed-gaps.e2e.ts`     | 修正した問題が再び起きないこと(`spec/90`)                                      |
 | `support/extension.ts`  | 拡張の起動、状態の読み書き、アラームや再起動などの契機                         |
 | `support/fakeGithub.ts` | 模擬の GitHub。応答を止める、失敗させることもできる                            |
 
@@ -26,9 +26,9 @@ npm run test:e2e
 
 ## 既知の問題の扱い
 
-`known-gaps.e2e.ts` は「期待されると考えられる動作」を検証し、今は失敗することを `knownGap('KG-nn')` で宣言している。一覧では `✘` と表示されるが、想定どおりの失敗なので、全体の結果は成功になる。
+`spec/90-known-gaps.md` の問題のうち、修正したものは `fixed-gaps.e2e.ts` で、仕様としたもの(KG-04、KG-09、KG-11)は `watch-cycle.e2e.ts` で確かめる。
 
-問題を直すと「Expected to fail, but passed」で失敗する。`knownGap` の行を消してふつうのテストにし、`spec/` も新しい動作に合わせる。
+新しく見つけた不具合をすぐに直さないときは、期待する動作を検証するテストを書き、破れる性質を確かめる直前で `knownGap('KG-nn')` を呼ぶ。今は失敗することの宣言で、一覧では `✘` と表示されるが、全体の結果は成功になる。直すと「Expected to fail, but passed」で失敗するので、`knownGap` の行を消してふつうのテストにし、`spec/` も合わせる。
 
 ## 確かめていないこと
 

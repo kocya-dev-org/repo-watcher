@@ -129,6 +129,9 @@ async function checkModels() {
     await run(quint, ['test', '--backend=typescript', `${model}_replay.qnt`], { inherit: true });
   }
 
+  // 検査器は起動時に出力先を作る。同時に作ろうとすると片方が失敗するので、先に作っておく
+  mkdirSync(join(formalDirectory, '_apalache-out', 'server'), { recursive: true });
+
   // 2 件ずつ並行に調べる。変換に使うサーバーが重ならないよう、ポートを分ける
   const queue = [...EXHAUSTIVE_CHECKS];
   const worker = async (port) => {

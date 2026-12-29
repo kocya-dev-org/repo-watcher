@@ -26,6 +26,7 @@ describe('shared patStorage lifecycle', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     delete global.chrome;
   });
 
@@ -64,8 +65,11 @@ describe('shared patStorage lifecycle', () => {
     await expect(hasEncryptedPat()).resolves.toBe(true);
     expect(JSON.stringify(chromeMock.getLocalState())).not.toContain('github_pat_saved_value');
 
+    chromeMock.setLocalState({ ...chromeMock.getLocalState(), viewerLogin: 'viewer', viewerLoginPatKey: 'hash' });
     await clearEncryptedPat();
     await expect(hasEncryptedPat()).resolves.toBe(false);
+    // KG-15 PAT から得た値も残さない
+    expect(chromeMock.getLocalState()).toMatchObject({ viewerLogin: null, viewerLoginPatKey: null });
   });
 
   it('loadDecryptedPat は current startup で複号する', async () => {
@@ -97,6 +101,21 @@ describe('shared patStorage lifecycle', () => {
     const reencrypted = state.encryptedPat;
     expect(reencrypted).toBeTruthy();
     await expect(decryptPat(reencrypted as never, currentStartupAt)).resolves.toBe('github_pat_fallback');
+  });
+
+  it('loadDecryptedPat は再暗号化した結果を保存できなくても、PAT を返して破棄しない', async () => {
+    const previousStartupAt = '2026-05-06T01:02:03.000Z';
+    const encryptedPat = await encryptPat('github_pat_fallback', previousStartupAt);
+    chromeMock.setLocalState({
+      encryptedPat,
+      patCurrentStartupAt: '2026-05-06T02:03:04.000Z',
+      patPreviousStartupAt: previousStartupAt,
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chromeMock.failNextSet('local');
+
+    await expect(loadDecryptedPat()).resolves.toBe('github_pat_fallback');
+    expect(chromeMock.getLocalState()).toMatchObject({ encryptedPat });
   });
 
   it('loadDecryptedPat は fallback でも失敗したら encryptedPat を破棄する', async () => {

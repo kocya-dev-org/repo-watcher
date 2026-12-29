@@ -65,25 +65,6 @@ export function getNotificationKinds(notification: StoredNotification): Notifica
 }
 
 /**
- * 2 つの通知データの kind 集合が異なるかを判定する。
- * @param current 既存の通知データ
- * @param merged 統合後の通知データ
- * @returns kind の内容が変化していれば true
- */
-function hasNotificationKindsChanged(current: StoredNotification, merged: StoredNotification): boolean {
-  const currentKinds = getNotificationKinds(current);
-  const mergedKinds = getNotificationKinds(merged);
-
-  if (currentKinds.length !== mergedKinds.length) {
-    return true;
-  }
-
-  const currentKindSet = new Set(currentKinds);
-
-  return mergedKinds.some((kind) => !currentKindSet.has(kind));
-}
-
-/**
  * 2 つの通知データを item 単位で統合する。
  * @param current 既存の通知データ
  * @param incoming 新たに検知した通知データ
@@ -159,6 +140,30 @@ export function filterNotificationsByIssueSettings(
   return notifications.filter((notification) => notification.isPullRequest || notification.isViewerAssignee === true);
 }
 
+/** バッジと表示の絞り込みに使う通知設定。 */
+export type NotificationFilterSettings = {
+  notifyDraftPr: boolean;
+  notifyIssues: boolean;
+  notifyAssignedIssuesOnly: boolean;
+};
+
+/**
+ * ドラフト PR 設定と Issue 設定の両方を適用して通知一覧を絞り込む。
+ * @param notifications 通知一覧
+ * @param settings 通知設定
+ * @returns 設定に応じた通知一覧
+ */
+export function filterNotificationsBySettings(
+  notifications: StoredNotification[],
+  settings: NotificationFilterSettings,
+): StoredNotification[] {
+  return filterNotificationsByIssueSettings(
+    filterNotificationsByDraftSetting(notifications, settings.notifyDraftPr),
+    settings.notifyIssues,
+    settings.notifyAssignedIssuesOnly,
+  );
+}
+
 /**
  * 最終更新日から一定日数を経過した通知を一覧から取り除く。
  *
@@ -218,49 +223,28 @@ export function markNotificationAsRead(readNotificationIds: string[], notificati
 }
 
 /**
- * 指定した通知 ID の既読状態を反転する。
- * @param readNotificationIds 既読通知 ID 一覧
- * @param notificationId 切り替える通知 ID
- * @returns 更新後の既読通知 ID 一覧
- */
-export function toggleNotificationRead(readNotificationIds: string[], notificationId: string): string[] {
-  if (readNotificationIds.includes(notificationId)) {
-    return readNotificationIds.filter((id) => id !== notificationId);
-  }
-
-  return [...readNotificationIds, notificationId];
-}
-
-/**
- * 既読済み通知を通知一覧から取り除き、未読だけの状態へ整理する。
+ * 既読済み通知を通知一覧から取り除く。
  * @param notifications 通知一覧
  * @param readNotificationIds 既読通知 ID 一覧
- * @returns 整理後の通知一覧と badge 情報
+ * @returns 未読の通知一覧
  */
 export function pruneReadNotifications(
   notifications: StoredNotification[],
   readNotificationIds: string[],
-): {
-  notifications: StoredNotification[];
-  readNotificationIds: string[];
-  badgeCount: number;
-} {
+): StoredNotification[] {
   const readSet = new Set(readNotificationIds);
-  const unreadNotifications = notifications.filter((notification) => !readSet.has(notification.id));
-
-  return {
-    notifications: unreadNotifications,
-    readNotificationIds: [],
-    badgeCount: unreadNotifications.length,
-  };
+  return notifications.filter((notification) => !readSet.has(notification.id));
 }
 
 /**
- * 新規検知分を既存通知へマージし、重複排除と badge 再計算を行う。
+ * 新規検知分を既存通知へ統合する。
+ *
+ * 既読の通知が再び検知された場合は、既読にした後の更新なので、新しい未読の通知に置き換える。
+ * 検知されなかった既読の通知は、開いている popup の一覧に合わせて残す。
  * @param existingNotifications 既存通知一覧
  * @param readNotificationIds 既読通知 ID 一覧
  * @param detectedNotifications 今回検知した通知一覧
- * @returns 保存用に整えた通知状態
+ * @returns 統合後の通知一覧と既読通知 ID 一覧
  */
 export function reconcileNotificationState(
   existingNotifications: StoredNotification[],
@@ -269,41 +253,21 @@ export function reconcileNotificationState(
 ): {
   notifications: StoredNotification[];
   readNotificationIds: string[];
-  badgeCount: number;
-  addedNotifications: StoredNotification[];
 } {
   const readSet = new Set(readNotificationIds);
-  const unreadExistingNotifications = pruneReadNotifications(existingNotifications, readNotificationIds).notifications;
-  const existingNotificationsById = new Map(
-    unreadExistingNotifications.map((notification) => [notification.id, notification]),
-  );
-  const addedNotifications: StoredNotification[] = [];
+  const notificationsById = new Map(existingNotifications.map((notification) => [notification.id, notification]));
 
   for (const notification of detectedNotifications) {
-    if (readSet.has(notification.id)) {
-      continue;
-    }
-
-    const existingNotification = existingNotificationsById.get(notification.id);
-    if (existingNotification) {
-      const mergedNotification = mergeStoredNotifications(existingNotification, notification);
-      existingNotificationsById.set(mergedNotification.id, mergedNotification);
-
-      if (hasNotificationKindsChanged(existingNotification, mergedNotification)) {
-        addedNotifications.push(mergedNotification);
-      }
-
-      continue;
-    }
-
-    existingNotificationsById.set(notification.id, notification);
-    addedNotifications.push(notification);
+    const existingNotification = readSet.has(notification.id) ? undefined : notificationsById.get(notification.id);
+    notificationsById.set(
+      notification.id,
+      existingNotification ? mergeStoredNotifications(existingNotification, notification) : notification,
+    );
+    readSet.delete(notification.id);
   }
 
-  const mergedNotifications = Array.from(existingNotificationsById.values());
-
   return {
-    ...pruneReadNotifications(mergedNotifications, []),
-    addedNotifications,
+    notifications: Array.from(notificationsById.values()),
+    readNotificationIds: Array.from(readSet),
   };
 }

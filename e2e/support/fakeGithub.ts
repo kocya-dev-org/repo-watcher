@@ -67,6 +67,8 @@ export class FakeGithub {
   /** キーは workflow ID。登録のないワークフローは実行なしになる。 */
   runs = new Map<number, FakeRun>();
   latestRelease: string | null = null;
+  /** GitHub の時計が端末より進んでいる長さ(ミリ秒)。 */
+  clockOffset = 0;
   readonly calls: Call[] = [];
   /** 想定していない要求。1 件でもあればテストを失敗させる。 */
   readonly unexpected: string[] = [];
@@ -161,7 +163,8 @@ export class FakeGithub {
       await hold.released;
     }
     // 待っている間にブラウザが閉じられた場合は、応答先がない
-    await route.fulfill(reply).catch(() => {});
+    const headers = { date: new Date(Date.now() + this.clockOffset).toUTCString() };
+    await route.fulfill({ ...reply, headers }).catch(() => {});
   };
 
   private identify(url: URL, body: GraphqlBody | null): Operation | null {
