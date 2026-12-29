@@ -375,14 +375,6 @@
       }
     }
   },
-  "popup_update_newLabel": {
-    "message": "NOVO",
-    "description": "Label shown when a newer version is available"
-  },
-  "popup_update_newLabelAriaLabel": {
-    "message": "Há uma versão mais recente disponível. Abra a Chrome Web Store.",
-    "description": "aria-label for the new version label"
-  },
   "popup_repository_itemAriaLabel": {
     "message": "Repositório:$repository$",
     "description": "Repository filter item aria-label",

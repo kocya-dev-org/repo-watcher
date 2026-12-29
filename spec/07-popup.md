@@ -13,7 +13,7 @@
 
 ## 1. 状態変数
 
-通知、既読 ID、実行結果、絞り込み設定の写しは [ST-V25〜ST-V28](01-state.md#st-v25) で定めた。ここでは残りを定める。どれも popup のメモリにあり、保存されない。
+通知、既読 ID、実行結果、絞り込み設定の写しは [ST-V25〜ST-V28](01-state.md#st-v25) で定めた。ここでは残りを定める。どれも popup のメモリにあり、保存されない。`PU-V09`、`PU-D06`、`PU-T02`(新しい版の案内)は欠番とする。
 
 | ID | 変数 | 型 | 初期値 | 意味 |
 | --- | --- | --- | --- | --- |
@@ -25,13 +25,12 @@
 | <a id="pu-v06"></a>PU-V06 | `popup.isRepoMenuOpen` | `Bool` | 偽 | メニュー内のリポジトリ一覧を開いている |
 | <a id="pu-v07"></a>PU-V07 | `popup.isRefreshing` | `Bool` | 偽 | 手動更新の応答を待っている |
 | <a id="pu-v08"></a>PU-V08 | `popup.refreshError` | `String?` | `none` | 最後の手動更新のエラー文 |
-| <a id="pu-v09"></a>PU-V09 | `popup.hasUpdate` | `Bool` | 偽 | 新しい版がある |
 
-- **根拠**: `src/popup/App.tsx:306-937`(App)
+- **根拠**: `src/popup/App.tsx:304-889`(App)
 
 ## 2. 定義
 
-`repoKey(n) = n.owner + "/" + n.repo` とする(`src/popup/App.tsx:129-131`(getNotificationRepositoryValue))。
+`repoKey(n) = n.owner + "/" + n.repo` とする(`src/popup/App.tsx:127-129`(getNotificationRepositoryValue))。
 
 <a id="pu-d01"></a>
 
@@ -39,7 +38,7 @@
 
 `validRepo(r) ⇔ r` はオブジェクトで、`r.owner` と `r.name` が空でない文字列である。
 
-- **根拠**: `src/shared/repositories.ts:14-23`(isValidRepo)、`src/popup/App.tsx:357-366`(applySettings)
+- **根拠**: `src/shared/repositories.ts:14-23`(isValidRepo)、`src/popup/App.tsx:344-353`(applySettings)
 
 <a id="pu-d02"></a>
 
@@ -47,7 +46,7 @@
 
 `popup.settings.repos` の `owner/name` から重複を除き、`localeCompare` の昇順に並べた列。`popup.settings = none` なら `[]`。通知にあっても設定にないリポジトリは含まない。
 
-- **根拠**: `src/popup/App.tsx:188-197`(listRepositoryOptions)、`src/popup/App.tsx:476`(repositoryOptions)
+- **根拠**: `src/popup/App.tsx:186-195`(listRepositoryOptions)、`src/popup/App.tsx:463`(repositoryOptions)
 
 <a id="pu-d03"></a>
 
@@ -61,7 +60,7 @@
 4. `detectedAt` の降順に並べる。同じ時刻なら元の順を保つ。
 
 - 折りたたんだ見出しの通知も `visible` に含まれる。
-- **根拠**: `src/popup/App.tsx:478-484`(settingsFilteredNotifications、activeNotifications)、`src/popup/App.tsx:205-215`(filterNotificationsByRepositories)、`src/popup/App.tsx:103-122`(groupByType)
+- **根拠**: `src/popup/App.tsx:465-471`(settingsFilteredNotifications、activeNotifications)、`src/popup/App.tsx:203-213`(filterNotificationsByRepositories)、`src/popup/App.tsx:101-120`(groupByType)
 
 <a id="pu-d04"></a>
 
@@ -69,7 +68,7 @@
 
 `popup.workflowRuns` のうち、`popup.selectedRepos = []` か `owner/repo ∈ popup.selectedRepos` のもの。`owner/repo`、`workflowName` の順に `localeCompare` の昇順で並べる。通知設定では絞り込まない。
 
-- **根拠**: `src/popup/App.tsx:487-492`(visibleWorkflowRuns)
+- **根拠**: `src/popup/App.tsx:474-479`(visibleWorkflowRuns)
 
 <a id="pu-d05"></a>
 
@@ -84,15 +83,7 @@
 | `V` のすべてが `popup.readIds` にある | `all_read` |
 | それ以外 | `partial` |
 
-- **根拠**: `src/popup/App.tsx:223-239`(getBulkReadState)
-
-<a id="pu-d06"></a>
-
-### PU-D06 版の比較 `newer(a, b)`
-
-先頭の `v` と、最初の `-` か `+` より後ろを除き、`.` で分けた先頭 3 つを整数として左から比べる。欠けた部分と数でない部分は 0 とする。最初に違ったところで `a` が大きければ真、すべて同じなら偽である。
-
-- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)
+- **根拠**: `src/popup/App.tsx:221-237`(getBulkReadState)
 
 ## 3. 前提
 
@@ -114,21 +105,9 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 
 - **契機**: 利用者が拡張のアイコンを押す
 - **事前条件**: なし
-- **事後条件**: `popup.*` がすべて初期値になる。background に接続し、[PU-T02](#pu-t02) と [PU-T03](#pu-t03) を始める
+- **事後条件**: `popup.*` がすべて初期値になる。background に接続し、[PU-T03](#pu-t03) を始める
 - **不変**: `sync.*`、`local.*`、`chrome.*`
-- **根拠**: `src/popup/App.tsx:308-323`(App)、`src/popup/App.tsx:420-432`(useEffect)、`public/manifest.json:14-18`(default_popup)
-
-<a id="pu-t02"></a>
-
-### PU-T02 新しい版の有無を読む
-
-- **契機**: [PU-T01](#pu-t01)
-- **事前条件**: なし
-- **事後条件**: `popup.hasUpdate' ⇔ local.latestReleaseVersion` が空でない文字列で、`newer(local.latestReleaseVersion, 自分の版)` が真
-- **不変**: ほかすべて
-- **根拠**: `src/popup/App.tsx:329-337`(setHasUpdate)
-- **補足**: 最新版の確認は、インストール後に一度だけ行う仕様である([EX-T01](09-external.md#ex-t01))
-- **補足**: popup を開いている間に 1 回だけ読む。GitHub へは問い合わせない
+- **根拠**: `src/popup/App.tsx:306-320`(App)、`src/popup/App.tsx:407-419`(useEffect)、`public/manifest.json:14-18`(default_popup)
 
 <a id="pu-t03"></a>
 
@@ -141,8 +120,8 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
   - `popup.selectedRepos' = [x ∈ popup.selectedRepos : x ∈ repoOptions']`
   - `repoOptions' = []` なら `popup.isRepoMenuOpen' = 偽`
   - `popup.isLoading' = 偽`
-- **不変**: `popup.tab`、`popup.collapsedRepos`、`popup.isRefreshing`、`popup.refreshError`、`popup.hasUpdate`、`sync.*`
-- **根拠**: `src/popup/App.tsx:368-378`(reloadPopupState)、`:357-366`(applySettings)
+- **不変**: `popup.tab`、`popup.collapsedRepos`、`popup.isRefreshing`、`popup.refreshError`、`sync.*`
+- **根拠**: `src/popup/App.tsx:355-365`(reloadPopupState)、`:344-353`(applySettings)
 
 <a id="pu-t04"></a>
 
@@ -152,7 +131,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: popup が開いている
 - **事後条件**: `sync` を読み、`popup.settings`、`popup.filter`、`popup.selectedRepos`、`popup.isRepoMenuOpen` を [PU-T03](#pu-t03) と同じように更新する
 - **不変**: ほかすべて。`popup.notifications` と `popup.readIds` は変わらないので、既読にした通知も一覧に残る
-- **根拠**: `src/popup/App.tsx:382-386`(handleStorageChanged)、`:357-366`(applySettings)
+- **根拠**: `src/popup/App.tsx:369-373`(handleStorageChanged)、`:344-353`(applySettings)
 - **補足**: `local` の変更は無視する。開いている間に定期の監視サイクルが終わっても、表示は変わらない【実行】
 
 <a id="pu-t05"></a>
@@ -163,7 +142,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: なし
 - **事後条件**: `popup.*` が消える。background との接続が切れ、続けて [NS-T02](03-notification-store.md#ns-t02) が起こる
 - **不変**: `sync.*`、`local.*`、`chrome.*`([PU-A01](#pu-a01))
-- **根拠**: `src/popup/App.tsx:399-405`(connect)
+- **根拠**: `src/popup/App.tsx:386-392`(connect)
 
 ### 4.2 既読
 
@@ -175,7 +154,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: その通知が表示されている
 - **事後条件**: [NS-T03](03-notification-store.md#ns-t03)。通知は一覧に残り、チェックだけが変わる
 - **不変**: NS-T03 で変わらないものすべて
-- **根拠**: `src/popup/App.tsx:472-474`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:55-68`(IconButton)
+- **根拠**: `src/popup/App.tsx:459-461`(toggleReadAndUpdate)、`src/popup/NotificationItem.tsx:55-68`(IconButton)
 - **補足**: タイトルやコメント数のリンクを押しても既読にはならない
 
 <a id="pu-t07"></a>
@@ -188,7 +167,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
   - `bulkState = all_read` なら、`ids(V)` を既読から外す
   - それ以外なら、`ids(V)` を既読に加える
 - **不変**: NS-T04 で変わらないものすべて。`V` にない通知の既読は変わらない
-- **根拠**: `src/popup/App.tsx:576-581`(toggleBulkReadState)、`src/popup/App.tsx:669-675`(disabled)
+- **根拠**: `src/popup/App.tsx:554-559`(toggleBulkReadState)、`src/popup/App.tsx:647-653`(disabled)
 - **補足**: 折りたたんだ見出しの通知も対象になる
 
 ### 4.3 タブと絞り込み
@@ -201,7 +180,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: 選ぶタブ `t` が表示されている([PU-D07](#pu-d07))
 - **事後条件**: `popup.tab' = t`
 - **不変**: ほかすべて
-- **根拠**: `src/popup/App.tsx:555-559`(handleTabChange)
+- **根拠**: `src/popup/App.tsx:533-537`(handleTabChange)
 
 <a id="pu-t09"></a>
 
@@ -211,7 +190,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: `(popup.tab = issue ∧ popup.settings.notifyIssues = 偽) ∨ (popup.tab = workflow ∧ visibleRuns = [])`
 - **事後条件**: `popup.tab' = pull_request`
 - **不変**: ほかすべて
-- **根拠**: `src/popup/App.tsx:414-418`(setSelectedTab)、`src/popup/App.tsx:502-506`(setSelectedTab)
+- **根拠**: `src/popup/App.tsx:401-405`(setSelectedTab)、`src/popup/App.tsx:489-493`(setSelectedTab)
 
 <a id="pu-t10"></a>
 
@@ -221,7 +200,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事前条件**: `popup.isRepoMenuOpen = 真 ∧ x ∈ repoOptions`
 - **事後条件**: `x ∈ popup.selectedRepos` なら取り除き、なければ末尾に加える
 - **不変**: ほかすべて。バッジも変わらない
-- **根拠**: `src/popup/App.tsx:565-571`(toggleRepositorySelection)
+- **根拠**: `src/popup/App.tsx:543-549`(toggleRepositorySelection)
 
 <a id="pu-t11"></a>
 
@@ -229,9 +208,9 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 
 | 契機 | 事後条件 | 根拠 |
 | --- | --- | --- |
-| 通知の見出し `g` を押す | `popup.collapsedRepos` に `g` があれば取り除き、なければ加える | `src/popup/App.tsx:894-906`(setCollapsedRepositories) |
-| メニューの「リポジトリ」を押す | `popup.isRepoMenuOpen' = ¬popup.isRepoMenuOpen` | `src/popup/App.tsx:716-718`(setIsRepositoryMenuOpen) |
-| メニューが閉じる | `popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:345-349`(handlePopoverToggle) |
+| 通知の見出し `g` を押す | `popup.collapsedRepos` に `g` があれば取り除き、なければ加える | `src/popup/App.tsx:846-858`(setCollapsedRepositories) |
+| メニューの「リポジトリ」を押す | `popup.isRepoMenuOpen' = ¬popup.isRepoMenuOpen` | `src/popup/App.tsx:687-689`(setIsRepositoryMenuOpen) |
+| メニューが閉じる | `popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:332-336`(handlePopoverToggle) |
 
 - **事前条件**: なし
 - **不変**: ほかすべて
@@ -253,7 +232,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | 通信の失敗 | `chrome.runtime.lastError` がある、または応答が空 | 同上 | `popup.refreshError'` は `lastError` の文面、または「応答がない」という文面。`popup.isRefreshing' = 偽` |
 
 - **不変**: ほかすべて
-- **根拠**: `src/popup/App.tsx:536-553`(handleRefresh)、`src/popup/App.tsx:260-276`(requestWatchCycleRefresh)、`src/background/eventListeners.ts:109-136`(onMessage)
+- **根拠**: `src/popup/App.tsx:514-531`(handleRefresh)、`src/popup/App.tsx:258-274`(requestWatchCycleRefresh)、`src/background/eventListeners.ts:109-136`(onMessage)
 - **補足**:
   - 一時停止中でも、設定を読み込む前でも押せる。
   - 失敗したときは再読み込みをしない。
@@ -269,7 +248,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - **事後条件**: `popup.settings.isWatchPaused' = b`、続けて `sync.isWatchPaused' = b`。ここで `b = ¬popup.settings.isWatchPaused`
 - **不変**: ほかすべて
 - **失敗時**: `sync` への書き込みの失敗は検出しない。表示だけが切り替わる
-- **根拠**: `src/popup/App.tsx:595-608`(toggleScheduledWatchPause)
+- **根拠**: `src/popup/App.tsx:573-586`(toggleScheduledWatchPause)
 - **補足**: `sync` が変わるので [PU-T04](#pu-t04) が続き、background ではアラームが作り直される([WC-T04](04-watch-cycle.md#wc-t04))
 
 ### 4.5 ほかの画面を開く
@@ -284,9 +263,8 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | コメント数。`commentCount > 0` で `latestCommentUrl` がある場合だけ | `latestCommentUrl` を新しいタブで | `src/popup/NotificationItem.tsx:32`(hasComments)、`src/popup/NotificationItem.tsx:150-161`(latestCommentUrl) |
 | ワークフローの名前 | `workflowHtmlUrl` を新しいタブで | `src/popup/WorkflowItem.tsx:23-37`(workflowHtmlUrl) |
 | ワークフローの結果 | `htmlUrl` を新しいタブで | `src/popup/WorkflowItem.tsx:38-40`(htmlUrl) |
-| メニューの設定 | 設定画面。`popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:512-516`(openOptions) |
-| メニューのヘルプ | 日本語の UI なら `ja`、それ以外は `en` の説明ページ。`popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:521-525`(openHelp)、`src/shared/linkUrls.ts:3-6`(getHelpUrl)、`src/shared/i18n.ts:17-19`(normalizeLanguage) |
-| `NEW` の印。`popup.hasUpdate = 真` の場合だけ | Chrome ウェブストアのページ。`popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:530-534`(openWebStore) |
+| メニューの設定 | 設定画面。`popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:499-503`(openOptions) |
+| メニューのヘルプ | 日本語の UI なら `ja`、それ以外は `en` の説明ページ。`popup.isRepoMenuOpen' = 偽` | `src/popup/App.tsx:508-512`(openHelp)、`src/shared/linkUrls.ts:3-6`(getHelpUrl)、`src/shared/i18n.ts:17-19`(normalizeLanguage) |
 
 - **不変**: ほかすべて。既読も変わらない
 
@@ -304,7 +282,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | `issue` | `popup.settings = none ∨ popup.settings.notifyIssues = 真` |
 | `workflow` | `visibleRuns ≠ []` |
 
-- **根拠**: `src/popup/App.tsx:840-872`(Tab)
+- **根拠**: `src/popup/App.tsx:792-824`(Tab)
 
 <a id="pu-d08"></a>
 
@@ -322,7 +300,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 - 順 2 は絞り込む前の列で判定する。設定ですべて除外されている場合は順 3 になる。
 - `popup.refreshError ≠ none` なら、その文面を本文の上に表示する。
 - 見出しは `owner/repo` の `localeCompare` の昇順に並ぶ。
-- **根拠**: `src/popup/App.tsx:818-878`(refreshError、isLoading、activeItemCount)、`src/popup/App.tsx:138-154`(groupByRepository)
+- **根拠**: `src/popup/App.tsx:770-830`(refreshError、isLoading、activeItemCount)、`src/popup/App.tsx:136-152`(groupByRepository)
 
 <a id="pu-d09"></a>
 
@@ -339,7 +317,7 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | コメント数 | `commentCount ?? 0` を 0 以上 99 以下に丸めた数 |
 | リポジトリの色 | 設定の `owner/name` が一致するリポジトリの色。同じ名前が複数あれば後のもの。なければ `#0969da` |
 
-- **根拠**: `src/popup/NotificationItem.tsx:25-32`(NotificationItem)、`src/popup/NotificationItem.tsx:96-148`(isDraft、isApproved、isChangesRequested、kindLabels)、`src/shared/notifications.ts:63-64`(getNotificationKinds)、`src/popup/App.tsx:161-181`(buildRepositoryColorMap、getNotificationColor)、`src/shared/repositories.ts:7`(DEFAULT_REPO_COLOR)
+- **根拠**: `src/popup/NotificationItem.tsx:25-32`(NotificationItem)、`src/popup/NotificationItem.tsx:96-148`(isDraft、isApproved、isChangesRequested、kindLabels)、`src/shared/notifications.ts:63-64`(getNotificationKinds)、`src/popup/App.tsx:159-179`(buildRepositoryColorMap、getNotificationColor)、`src/shared/repositories.ts:7`(DEFAULT_REPO_COLOR)
 
 実行結果 1 件の表示は [WF-D03](06-workflows.md#wf-d03) で定める。
 
@@ -352,9 +330,9 @@ popup を閉じると、ページの JavaScript はその場で終わり、React
 | 一時停止 | `popup.settings.isWatchPaused` が真なら「再開」、それ以外は「一時停止」 | `popup.settings ≠ none` |
 | 更新 | `popup.isRefreshing` なら「更新中」、それ以外は「更新」 | `¬popup.isRefreshing` |
 | 一括切り替え | `all_read` なら「すべて未読」、`partial` なら「表示中を既読」、`all_unread` なら「すべて既読」 | `visibleItems(popup.tab) ≠ []` |
-| メニュー | `popup.hasUpdate` なら青い点を付ける | つねに |
+| メニュー | メニューのアイコン | つねに |
 
-- **根拠**: `src/popup/App.tsx:583-590`(bulkReadButtonLabel、watchPauseButtonLabel、refreshButtonLabel)、`src/popup/App.tsx:634-700`(IconButton)
+- **根拠**: `src/popup/App.tsx:561-568`(bulkReadButtonLabel、watchPauseButtonLabel、refreshButtonLabel)、`src/popup/App.tsx:612-671`(IconButton)
 
 ## 6. 不変条件と性質
 

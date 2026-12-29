@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import App from '../src/popup/App';
 import { getMessage } from '../src/shared/i18n';
-import { getHelpUrl, getWebStoreUrl } from '../src/shared/linkUrls';
+import { getHelpUrl } from '../src/shared/linkUrls';
 import type { StoredNotification } from '../src/shared/notifications';
 import { createChromeMock, type ChromeMockController } from './helpers/chromeMock';
 import { flushPromises, renderReact } from './helpers/react';
@@ -1045,137 +1045,6 @@ describe('popup App', () => {
     expect(chromeMock.chrome.tabs.create).toHaveBeenCalledTimes(1);
     expect(chromeMock.chrome.tabs.create).toHaveBeenCalledWith({ url: getHelpUrl() });
     expect(menuPopover?.getAttribute('data-popover-open')).toBeNull();
-
-    await view.unmount();
-  });
-
-  it('新しいバージョンがあるときバージョン横に NEW ラベルを表示し、クリックで Chrome ウェブストアを開く', async () => {
-    chromeMock.setLocalState({
-      notifications: [],
-      readNotificationIds: [],
-      badgeCount: 0,
-      latestReleaseVersion: '9.9.9',
-      latestReleaseCheckedAt: '2026-09-10T00:00:00.000Z',
-    });
-
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    await act(async () => {
-      menuButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await flushPromises();
-
-    const menuPopover = view.container.querySelector('#menu-popover');
-    expect(menuPopover?.getAttribute('data-popover-open')).toBe('true');
-
-    const newLabel = findButton(view.container, t('popup.update.newLabel'));
-    expect(newLabel).toBeTruthy();
-    expect(newLabel?.getAttribute('aria-label')).toBe(t('popup.update.newLabelAriaLabel'));
-    // 通知種別ラベルと同じアクセント色で描画される
-    expect(newLabel?.style.backgroundColor).toBe('rgb(9, 105, 218)');
-
-    await act(async () => {
-      newLabel?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(chromeMock.chrome.tabs.create).toHaveBeenCalledTimes(1);
-    expect(chromeMock.chrome.tabs.create).toHaveBeenCalledWith({ url: getWebStoreUrl() });
-    expect(menuPopover?.getAttribute('data-popover-open')).toBeNull();
-
-    await view.unmount();
-  });
-
-  it('確認済みの最新バージョンが現行以下なら NEW ラベルを表示しない', async () => {
-    chromeMock.setLocalState({
-      notifications: [],
-      readNotificationIds: [],
-      badgeCount: 0,
-      latestReleaseVersion: '0.9.9',
-      latestReleaseCheckedAt: '2026-09-10T00:00:00.000Z',
-    });
-
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    await act(async () => {
-      menuButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await flushPromises();
-
-    expect(view.container.textContent).toContain(t('popup.version.label', '1.0.0'));
-    expect(findButton(view.container, t('popup.update.newLabel'))).toBeUndefined();
-
-    await view.unmount();
-  });
-
-  it('最新リリース未確認のとき NEW ラベルを表示しない', async () => {
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    await act(async () => {
-      menuButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await flushPromises();
-
-    expect(findButton(view.container, t('popup.update.newLabel'))).toBeUndefined();
-
-    await view.unmount();
-  });
-
-  it('新しいバージョンがあるときメニューアイコンに青いドットを表示する', async () => {
-    chromeMock.setLocalState({
-      notifications: [],
-      readNotificationIds: [],
-      badgeCount: 0,
-      latestReleaseVersion: '9.9.9',
-      latestReleaseCheckedAt: '2026-09-10T00:00:00.000Z',
-    });
-
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    const badgeDot = menuButton?.querySelector('.MuiBadge-badge');
-    expect(badgeDot).toBeTruthy();
-    expect(badgeDot?.classList.contains('MuiBadge-invisible')).toBe(false);
-    // NEW ラベルと同じアクセント色で描画される
-    expect(getComputedStyle(badgeDot as Element).backgroundColor).toBe('rgb(9, 105, 218)');
-
-    await view.unmount();
-  });
-
-  it('確認済みの最新バージョンが現行以下ならメニューアイコンのドットを表示しない', async () => {
-    chromeMock.setLocalState({
-      notifications: [],
-      readNotificationIds: [],
-      badgeCount: 0,
-      latestReleaseVersion: '0.9.9',
-      latestReleaseCheckedAt: '2026-09-10T00:00:00.000Z',
-    });
-
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    const badgeDot = menuButton?.querySelector('.MuiBadge-badge');
-    expect(badgeDot).toBeTruthy();
-    expect(badgeDot?.classList.contains('MuiBadge-invisible')).toBe(true);
-
-    await view.unmount();
-  });
-
-  it('最新リリース未確認のときメニューアイコンのドットを表示しない', async () => {
-    const view = await renderReact(<App />);
-    await flushPromises();
-
-    const menuButton = findButtonByAriaLabel(view.container, t('popup.menu'));
-    const badgeDot = menuButton?.querySelector('.MuiBadge-badge');
-    expect(badgeDot).toBeTruthy();
-    expect(badgeDot?.classList.contains('MuiBadge-invisible')).toBe(true);
 
     await view.unmount();
   });

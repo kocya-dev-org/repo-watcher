@@ -88,8 +88,7 @@ PAT の実際の値は扱わない。`p` は任意の PAT を表す記号であ�
 
 - 監視サイクルとワークフロー設定ダイアログは、GitHub への要求の `authorization` ヘッダーに `bearer` を付けて PAT を載せる。
 - REST の送信先は `https://api.github.com` に固定されている。GraphQL の送信先は `@octokit/graphql` の既定値である。
-- 最新版の確認には PAT を使わない。
-- **根拠**: `src/shared/githubWorkflows.ts:7-14`(githubGet)、`src/background/watchCycle.ts:142-154`(createGithubClient)、`src/shared/releaseCheck.ts:33-37`(fetchLatestReleaseVersion)
+- **根拠**: `src/shared/githubWorkflows.ts:7-14`(githubGet)、`src/background/watchCycle.ts:142-154`(createGithubClient)
 
 <a id="cr-d08"></a>
 

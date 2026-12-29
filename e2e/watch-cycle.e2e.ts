@@ -4,7 +4,7 @@ import { expect, test } from './support/test';
 test.describe('監視サイクル', () => {
   test('WC-T01 インストールすると、15 分間隔のアラームだけができ、監視は始まらない', async ({ extension, github }) => {
     expect((await extension.alarm())?.periodInMinutes).toBe(15);
-    expect(github.calls.filter((call) => call.operation !== 'Release')).toEqual([]);
+    expect(github.calls).toEqual([]);
     expect((await extension.local()).lastCheckedAt).toBeUndefined();
   });
 
@@ -18,7 +18,7 @@ test.describe('監視サイクル', () => {
       ok: false,
       errorMessage: 'PAT が未設定か読み出せません。 監視対象リポジトリが未設定です。',
     });
-    expect(github.calls.filter((call) => call.operation !== 'Release')).toEqual([]);
+    expect(github.calls).toEqual([]);
   });
 
   test('DT-D12 DT-D13 検知した項目に、理由に応じた種別を付ける', async ({ extension, github }) => {
@@ -104,12 +104,10 @@ test.describe('監視サイクル', () => {
     expect(github.callsOf('SearchIssues').map((call) => call.variables.repoQuery)).toEqual([
       `repo:octo/alpha repo:octo/beta is:issue state:open updated:>${lastCheckedAt}`,
     ]);
-    const cycleCalls = github.calls.filter((call) => call.operation !== 'Release');
-    expect(new Set(cycleCalls.map((call) => call.authorization))).toEqual(new Set([`bearer ${TEST_PAT}`]));
-    expect(github.callsOf('Release').map((call) => call.authorization)).not.toContain(`bearer ${TEST_PAT}`);
+    expect(new Set(github.calls.map((call) => call.authorization))).toEqual(new Set([`bearer ${TEST_PAT}`]));
   });
 
-  test('WC-T03 WC-T15 アラームで監視し、次のサイクルは前回の検索より前から調べる', async ({ extension, github }) => {
+  test('WC-T03 WC-T13 アラームで監視し、次のサイクルは前回の検索より前から調べる', async ({ extension, github }) => {
     github.add({ type: 'Issue', id: 'I1', createdAt: ago({ minutes: 10 }) });
     await extension.configure({ intervalMinutes: 45 });
     await expect.poll(async () => (await extension.alarm())?.periodInMinutes).toBe(45);
@@ -328,20 +326,5 @@ test.describe('service worker とブラウザの起動', () => {
     expect(after.patCurrentStartupAt).not.toBe(before.patCurrentStartupAt);
     expect(after.encryptedPat).not.toEqual(before.encryptedPat);
     expect(await extension.refresh()).toEqual({ ok: true });
-  });
-
-  test('EX-T01 KG-09 最新版の確認が済んでいなければ確認し、済んでいれば確認しない(仕様)', async ({
-    extension,
-    github,
-  }) => {
-    github.latestRelease = 'v99.0.0';
-    await extension.removeLocal(['latestReleaseVersion', 'latestReleaseCheckedAt']);
-    await extension.restartServiceWorker();
-    await expect.poll(async () => (await extension.local()).latestReleaseVersion).toBe('99.0.0');
-
-    const count = github.callsOf('Release').length;
-    await extension.restartServiceWorker();
-    await extension.settle();
-    expect(github.callsOf('Release')).toHaveLength(count);
   });
 });

@@ -38,8 +38,7 @@ export type Operation =
   | 'ReviewThreads'
   | 'Statuses'
   | 'Workflows'
-  | 'Runs'
-  | 'Release';
+  | 'Runs';
 
 export type Call = {
   operation: Operation;
@@ -66,7 +65,6 @@ export class FakeGithub {
   workflows = new Map<string, FakeWorkflow[]>();
   /** キーは workflow ID。登録のないワークフローは実行なしになる。 */
   runs = new Map<number, FakeRun>();
-  latestRelease: string | null = null;
   /** GitHub の時計が端末より進んでいる長さ(ミリ秒)。 */
   clockOffset = 0;
   readonly calls: Call[] = [];
@@ -177,7 +175,6 @@ export class FakeGithub {
       }
       return null;
     }
-    if (url.pathname.endsWith('/releases/latest')) return 'Release';
     if (/\/actions\/workflows\/\d+\/runs$/.test(url.pathname)) return 'Runs';
     if (url.pathname.endsWith('/actions/workflows')) return 'Workflows';
     return null;
@@ -208,8 +205,6 @@ export class FakeGithub {
         return this.nodesReply(variables.prIds, toThreadsNode);
       case 'Statuses':
         return this.nodesReply(variables.nodeIds, toStatusNode);
-      case 'Release':
-        return this.latestRelease ? ok({ tag_name: this.latestRelease }) : notFound;
       case 'Workflows': {
         const [, , owner, name] = url.pathname.split('/').map(decodeURIComponent);
         const workflows = this.workflows.get(`${owner}/${name}`);

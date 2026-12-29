@@ -74,9 +74,8 @@ idle → settings → baseline → viewer → fetch → detect → list → stat
 - **事後条件**: [NS-D13](03-notification-store.md#ns-d13) により、`local.notifications'` を、`sync.autoRemoveExpired` が真なら `expire(local.notifications, now, sync.expiredRetentionDays)`、偽なら `local.notifications` とする。既読 ID とバッジ数も NS-D13 に従って整う
 - **不変**: ほかすべて
 - **失敗時**: `local` は変わらず、コンソールにエラーを出す
-- **補足 1**: SW の起動時には、これと並行して最新版の確認([EX-T01](09-external.md#ex-t01))も始まる。
-- **補足 2**: ブラウザの起動時には、PAT の再暗号化も並行して始まる。`05-credentials.md` で定める。
-- **根拠**: `src/background/watchCycle.ts:732-738`(restoreBadge)、`src/background/index.ts:16-18`
+- **補足**: ブラウザの起動時には、PAT の再暗号化も並行して始まる。`05-credentials.md` で定める。
+- **根拠**: `src/background/watchCycle.ts:732-738`(restoreBadge)、`src/background/index.ts:15-17`
 
 <a id="wc-t03"></a>
 

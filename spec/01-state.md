@@ -88,29 +88,28 @@
 | <a id="st-v09"></a>ST-V09 | `sync.autoRemoveExpired`        | `Bool`          | 真     | 設定画面   |
 | <a id="st-v10"></a>ST-V10 | `sync.expiredRetentionDays`     | `Number`        | 30     | 設定画面   |
 
-- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:195-239`(handleSubmit)、`src/popup/App.tsx:595-608`(toggleScheduledWatchPause)
+- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:195-239`(handleSubmit)、`src/popup/App.tsx:573-586`(toggleScheduledWatchPause)
 
 ### 2.2 `chrome.storage.local`
 
-| ID                        | 変数                           | 型                        | 初期値 | 書き込む側                                                   |
-| ------------------------- | ------------------------------ | ------------------------- | ------ | ------------------------------------------------------------ |
-| <a id="st-v11"></a>ST-V11 | `local.lastCheckedAt`          | `Instant?`                | `none` | 監視サイクル、設定画面(`none` に戻すだけ)                    |
-| <a id="st-v12"></a>ST-V12 | `local.notifications`          | `Seq<StoredNotification>` | `[]`   | [NS-D13](03-notification-store.md#ns-d13) を使う遷移         |
-| <a id="st-v13"></a>ST-V13 | `local.readNotificationIds`    | `Seq<NodeId>`             | `[]`   | 同上                                                         |
-| <a id="st-v14"></a>ST-V14 | `local.badgeCount`             | `Int`                     | 0      | 同上                                                         |
-| <a id="st-v15"></a>ST-V15 | `local.workflowRuns`           | `Seq<WorkflowRun>`        | `[]`   | 監視サイクル、設定の変更([WC-T18](04-watch-cycle.md#wc-t18)) |
-| <a id="st-v16"></a>ST-V16 | `local.viewerLogin`            | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
-| <a id="st-v17"></a>ST-V17 | `local.viewerLoginPatKey`      | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
-| <a id="st-v18"></a>ST-V18 | `local.encryptedPat`           | `EncryptedPat?`           | `none` | `05-credentials.md` で定める                                 |
-| <a id="st-v19"></a>ST-V19 | `local.patCurrentStartupAt`    | `String?`                 | `none` | `05-credentials.md` で定める                                 |
-| <a id="st-v20"></a>ST-V20 | `local.patPreviousStartupAt`   | `String?`                 | `none` | `05-credentials.md` で定める                                 |
-| <a id="st-v21"></a>ST-V21 | `local.latestReleaseVersion`   | `String?`                 | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01))                |
-| <a id="st-v22"></a>ST-V22 | `local.latestReleaseCheckedAt` | `Instant?`                | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01))                |
-| <a id="st-v31"></a>ST-V31 | `local.processedUpdates`       | `Map<NodeId, Instant>`    | `∅`    | 監視サイクル                                                 |
+| ID                        | 変数                         | 型                        | 初期値 | 書き込む側                                                   |
+| ------------------------- | ---------------------------- | ------------------------- | ------ | ------------------------------------------------------------ |
+| <a id="st-v11"></a>ST-V11 | `local.lastCheckedAt`        | `Instant?`                | `none` | 監視サイクル、設定画面(`none` に戻すだけ)                    |
+| <a id="st-v12"></a>ST-V12 | `local.notifications`        | `Seq<StoredNotification>` | `[]`   | [NS-D13](03-notification-store.md#ns-d13) を使う遷移         |
+| <a id="st-v13"></a>ST-V13 | `local.readNotificationIds`  | `Seq<NodeId>`             | `[]`   | 同上                                                         |
+| <a id="st-v14"></a>ST-V14 | `local.badgeCount`           | `Int`                     | 0      | 同上                                                         |
+| <a id="st-v15"></a>ST-V15 | `local.workflowRuns`         | `Seq<WorkflowRun>`        | `[]`   | 監視サイクル、設定の変更([WC-T18](04-watch-cycle.md#wc-t18)) |
+| <a id="st-v16"></a>ST-V16 | `local.viewerLogin`          | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
+| <a id="st-v17"></a>ST-V17 | `local.viewerLoginPatKey`    | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
+| <a id="st-v18"></a>ST-V18 | `local.encryptedPat`         | `EncryptedPat?`           | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v19"></a>ST-V19 | `local.patCurrentStartupAt`  | `String?`                 | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v20"></a>ST-V20 | `local.patPreviousStartupAt` | `String?`                 | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v31"></a>ST-V31 | `local.processedUpdates`     | `Map<NodeId, Instant>`    | `∅`    | 監視サイクル                                                 |
 
+- `ST-V21` と `ST-V22`(最新版の確認結果)は欠番とする。v1.2.1 までの版が保存した `latestReleaseVersion` と `latestReleaseCheckedAt` は `local` に残るが、拡張は読まない。
 - `local.lastCheckedAt` は、次の検索の基準時刻である。最後に監視した時刻より 60 秒以上前になる([DT-D15](02-detection.md#dt-d15))。
 - `local.processedUpdates` は、`local.lastCheckedAt` より後の更新のうち、通知へ反映済みのものを、項目の ID と更新時刻の対応表で表す([DT-D14](02-detection.md#dt-d14))。
-- **根拠**: `src/shared/runtimeStorage.ts:26-35`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/shared/releaseCheck.ts:21-24`(LATEST_RELEASE_DEFAULTS)、`src/options/optionsApp.tsx:269-274`(handleResetLastCheckedAt)
+- **根拠**: `src/shared/runtimeStorage.ts:26-35`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/options/optionsApp.tsx:269-274`(handleResetLastCheckedAt)
 
 ### 2.3 background のメモリ
 
@@ -136,7 +135,7 @@
 | <a id="st-v28"></a>ST-V28 | `popup.filter`        | `{ notifyDraftPr, notifyIssues, notifyAssignedIssuesOnly }` | `{ 真, 真, 偽 }` | 通知の絞り込み設定の写し       |
 
 - popup は `local` の変更を監視しない。通知と実行結果の写しが更新されるのは [NS-T01](03-notification-store.md#ns-t01) のとき、`popup.filter` の写しはこれに加えて `sync` が変わったとき([PU-T04](07-popup.md#pu-t04))である。
-- **根拠**: `src/popup/App.tsx:306-937`(App)、`:368-378`(reloadPopupState)、`:382-386`(handleStorageChanged)
+- **根拠**: `src/popup/App.tsx:304-889`(App)、`:355-365`(reloadPopupState)、`:369-373`(handleStorageChanged)
 
 ### 2.5 Chrome が持つ状態
 

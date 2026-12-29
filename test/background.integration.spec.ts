@@ -1378,53 +1378,14 @@ describe('background integration', () => {
     expect(chromeMock.chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
   });
 
-  it('最新リリース未確認のとき読み込み時に一度だけ取得して storage に保存する', async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ tag_name: 'v9.9.9' }),
-    }));
+  it('読み込み時に最新版の確認をしない', async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
     await importBackground();
-    await waitForCondition(() => typeof chromeMock.getLocalState().latestReleaseCheckedAt === 'string');
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.github.com/repos/kocya-dev-org/repo-watcher/releases/latest',
-      expect.anything(),
-    );
-    expect(chromeMock.getLocalState().latestReleaseVersion).toBe('9.9.9');
-  });
-
-  it('最新リリース確認済みのとき読み込み時に再取得しない', async () => {
-    chromeMock.setLocalState({
-      latestReleaseVersion: '9.9.9',
-      latestReleaseCheckedAt: '2026-09-10T00:00:00.000Z',
-    });
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ tag_name: 'v9.9.9' }),
-    }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await importBackground();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitForCondition(() => chromeMock.chrome.action.setBadgeText.mock.calls.length > 0);
 
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('最新リリース取得に失敗しても起動処理は継続し結果を記録する', async () => {
-    const fetchMock = vi.fn(async () => {
-      throw new Error('network failure');
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await importBackground();
-    await waitForCondition(() => typeof chromeMock.getLocalState().latestReleaseCheckedAt === 'string');
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(chromeMock.getLocalState().latestReleaseVersion).toBeNull();
-    expect(chromeMock.chrome.action.setBadgeText).toHaveBeenCalled();
   });
 
   describe('サイクルの途中と前後の変更', () => {

@@ -231,20 +231,4 @@ test.describe('popup の操作', () => {
       /\/src\/options\/index\.html$/,
     );
   });
-
-  test('PU-T02 新しい版があるときだけ、ウェブストアへの案内を出す', async ({ extension }) => {
-    const label = 'A newer version is available. Open the Chrome Web Store.';
-    await extension.setLocal({ latestReleaseVersion: '0.0.1' });
-    const current = await extension.openPopup();
-    await current.getByRole('button', { name: 'Menu' }).click();
-    await expect(current.getByRole('button', { name: 'Help' })).toBeVisible();
-    await expect(current.getByRole('button', { name: label })).toHaveCount(0);
-
-    await extension.setLocal({ latestReleaseVersion: '99.0.0' });
-    const outdated = await extension.openPopup();
-    await outdated.getByRole('button', { name: 'Menu' }).click();
-    expect(await extension.openedUrl(() => outdated.getByRole('button', { name: label }).click())).toMatch(
-      /^https:\/\/chromewebstore\.google\.com\//,
-    );
-  });
 });

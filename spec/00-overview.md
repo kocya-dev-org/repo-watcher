@@ -23,7 +23,7 @@
 | `06-workflows.md`                                    | GitHub Actions の監視                        | `WF`        |
 | `07-popup.md`                                        | popup の操作と状態                           | `PU`        |
 | `08-options.md`                                      | 設定画面の操作と状態                         | `OP`        |
-| [09-external.md](09-external.md)                     | GitHub と Chrome への前提、最新版の確認      | `EX`        |
+| [09-external.md](09-external.md)                     | GitHub と Chrome への前提                    | `EX`        |
 | [90-known-gaps.md](90-known-gaps.md)                 | 既知の問題                                   | `KG`        |
 
 画面の見た目(色、配置、文言)は対象外とする。ただし、状態の意味を表す表示は対象とする。

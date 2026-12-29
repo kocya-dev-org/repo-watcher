@@ -1,7 +1,7 @@
 /**
  * spec/90-known-gaps.md に載せ、修正した問題が、再び起きないことを確かめる。
  *
- * 修正せずに仕様とした KG-04、KG-09、KG-11 は、watch-cycle.e2e.ts でふつうのテストとして確かめる。
+ * 修正せずに仕様とした KG-04、KG-11 は、watch-cycle.e2e.ts でふつうのテストとして確かめる。KG-09 の機能は削除した。
  */
 import { ago, notification, workflow, workflowRun } from './support/extension';
 import { expect, notificationRow, notificationTitles, test } from './support/test';
