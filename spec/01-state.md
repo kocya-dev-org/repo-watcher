@@ -88,7 +88,7 @@
 | <a id="st-v09"></a>ST-V09 | `sync.autoRemoveExpired`        | `Bool`          | 真     | 設定画面   |
 | <a id="st-v10"></a>ST-V10 | `sync.expiredRetentionDays`     | `Number`        | 30     | 設定画面   |
 
-- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:195-239`(handleSubmit)、`src/popup/App.tsx:571-584`(toggleScheduledWatchPause)
+- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:195-239`(handleSubmit)、`src/popup/App.tsx:595-608`(toggleScheduledWatchPause)
 
 ### 2.2 `chrome.storage.local`
 
@@ -136,7 +136,7 @@
 | <a id="st-v28"></a>ST-V28 | `popup.filter`        | `{ notifyDraftPr, notifyIssues, notifyAssignedIssuesOnly }` | `{ 真, 真, 偽 }` | 通知の絞り込み設定の写し       |
 
 - popup は `local` の変更を監視しない。通知と実行結果の写しが更新されるのは [NS-T01](03-notification-store.md#ns-t01) のとき、`popup.filter` の写しはこれに加えて `sync` が変わったとき([PU-T04](07-popup.md#pu-t04))である。
-- **根拠**: `src/popup/App.tsx:285-913`(App)、`:345-354`(reloadPopupState)、`:358-362`(handleStorageChanged)
+- **根拠**: `src/popup/App.tsx:306-937`(App)、`:368-378`(reloadPopupState)、`:382-386`(handleStorageChanged)
 
 ### 2.5 Chrome が持つ状態
 

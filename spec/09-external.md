@@ -176,7 +176,7 @@ Web Locks API(`navigator.locks`)のロックは、同じ拡張の SW、popup、�
 `-` または `+` より後ろを除き、`.` で区切った先頭の 3 つを整数として左から比べる。`latest` が大きければ真、等しければ偽である。欠けた部分と数でない部分は 0 とする。
 
 - popup は、保存された版が `isNewer` で現在の版より新しいときに、更新の案内を出す。
-- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)、`src/popup/App.tsx:306-314`
+- **根拠**: `src/shared/releaseCheck.ts:62-84`(isNewerVersion)、`src/popup/App.tsx:329-337`
 
 <a id="ex-t01"></a>
 

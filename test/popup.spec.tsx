@@ -1724,6 +1724,31 @@ describe('popup App', () => {
     await view.unmount();
   });
 
+  it('既読を保存できなくても、同じ通知を含む一括操作の結果は表示に残す', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chromeMock.setLocalState({
+      notifications: [pullRequest('P1'), pullRequest('P2'), pullRequest('P3')],
+      badgeCount: 3,
+    });
+    const view = await renderReact(<App />);
+    const unreadButtons = () => view.container.querySelectorAll('button[title="未読"]');
+
+    chromeMock.failNextSet('local');
+    act(() => {
+      findClickableItem(view.container, 'title of P1')
+        ?.querySelector<HTMLButtonElement>('button[title="未読"]')
+        ?.click();
+    });
+    await act(async () => {
+      findButtonByAriaLabel(view.container, t('popup.bulkRead.markVisibleRead'))?.click();
+    });
+    await flushPromises();
+
+    expect(chromeMock.getLocalState()).toMatchObject({ readNotificationIds: ['P1', 'P2', 'P3'] });
+    expect(unreadButtons()).toHaveLength(0);
+    await view.unmount();
+  });
+
   it('既読の通知を取り除いた結果を保存できなくても、一覧を表示する', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     chromeMock.setLocalState({
