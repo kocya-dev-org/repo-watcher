@@ -66,13 +66,14 @@
   PAT、監視対象リポジトリ、ポーリング間隔、通知トグルなど、ユーザーが編集する設定を保持します。
 - `chrome.storage.local`
   `lastCheckedAt`、`notifications`、`badgeCount`、`readNotificationIds` など、実行時データを保持します。
+  通知、既読 ID、実行結果、バッジ数を変えるときは、必ず `src/shared/notificationStore.ts` の `updateNotificationStore` を使ってください。background と popup が互いの変更を消さないよう、ロックの中で読み書きし、バッジ数も計算し直します。
 
 重要な実行フローは次のとおりです。
 
 1. `onInstalled` で `setupAlarms` を呼びます。
 2. `chrome.alarms` が `runWatchCycle` を起動します。
 3. `runWatchCycle` が設定を読み込み、GitHub GraphQL クライアントを作成し、`viewer.login` を取得し、検索クエリを実行し、通知項目を導出して、統合済み通知を local storage に保存します。
-4. Popup は local storage を読み込み、有効な通知種別で絞り込み、開いた項目を既読化します。
+4. Popup は local storage を読み込み、有効な通知種別で絞り込みます。既読にした通知は、popup を閉じたときに background が取り除きます。
 
 ## ドキュメントの位置付け
 

@@ -91,7 +91,7 @@ The display color is used as the left strip color for notifications in the popup
 2. Select the GitHub Actions workflows to monitor for each repository.
 3. Click OK, then click Save on the settings page.
 
-The latest run results appear in the Workflows tab in the popup. Failed runs are also added to the unread count on the extension icon. The PAT needs `Actions: Read-only` permission to retrieve workflows and run results.
+The latest run results appear in the Workflows tab in the popup. Failed runs are also added to the unread count on the extension icon. Runs that are in progress, cancelled, or skipped are not added. The PAT needs `Actions: Read-only` permission to retrieve workflows and run results.
 
 ![Image: Repository settings dialog where you enter the owner/repository and display color](./assets/04_repository_settings_dialog.png)
 
@@ -101,7 +101,7 @@ The watch interval is configured in minutes. The minimum is 15 minutes.
 
 ### Last checked
 
-The Last checked field shows the latest time the notification content was fetched.
+The Last checked field shows the time the next check starts from. Checks overlap so that no update is missed, so this is about one minute before the last check.
 
 Click Reset to clear the saved timestamp. The next update will re-fetch notifications using 00:00:00 of the current day as the baseline.
 
@@ -149,7 +149,7 @@ Press the refresh button in the top-right of the popup to run the watch cycle im
 
 Read items are excluded from the unread count.
 
-Items marked read remain visible while the popup is open. Reopening the popup removes them from the list.
+Items marked read remain visible while the popup is open. Closing the popup removes them from the list. If an item is updated after you mark it read, it appears again as a new unread notification.
 
 ### Menu
 

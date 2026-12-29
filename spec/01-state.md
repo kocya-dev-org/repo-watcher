@@ -14,7 +14,7 @@
 | `Conclusion` | `success` `failure` `neutral` `cancelled` `skipped` `timed_out` `action_required` `startup_failure` `stale` または `none` |
 | `NodeId`     | GitHub が項目に付ける node ID。空でない文字列                                                                             |
 
-- **根拠**: `src/shared/notifications.ts:1`(NotificationKind)、`src/shared/workflows.ts:10-20`(WorkflowConclusion)
+- **根拠**: `src/shared/notifications.ts:1`(NotificationKind)、`src/shared/workflows.ts:12-22`(WorkflowConclusion)
 
 <a id="st-d02"></a>
 
@@ -25,7 +25,7 @@
 | `Repo`     | `owner: String`、`name: String`、`color: String?`                                          |
 | `Workflow` | `owner: String`、`name: String`、`workflowId: Int`、`workflowName: String`、`path: String` |
 
-- **根拠**: `src/shared/repositories.ts:1-5`(WatchTargetRepo)、`src/shared/workflows.ts:2-8`(WatchTargetWorkflow)
+- **根拠**: `src/shared/repositories.ts:1-5`(WatchTargetRepo)、`src/shared/workflows.ts:4-10`(WatchTargetWorkflow)
 
 <a id="st-d03"></a>
 
@@ -55,19 +55,19 @@
 
 フィールドは `workflowId: Int`、`workflowName: String`、`conclusion: Conclusion`、`status: String`、`htmlUrl: String`、`workflowHtmlUrl: String`、`owner: String`、`repo: String` である。
 
-- **根拠**: `src/shared/workflows.ts:23-32`(WorkflowRunResult)
+- **根拠**: `src/shared/workflows.ts:25-34`(WorkflowRunResult)
 
 <a id="st-d05"></a>
 
 ### ST-D05 定数
 
-| 名前                | 値      | 根拠                                                               |
-| ------------------- | ------- | ------------------------------------------------------------------ |
-| `DEFAULT_INTERVAL`  | 15(分)  | `src/shared/settings.ts:8`(DEFAULT_INTERVAL_MINUTES)               |
-| `MIN_INTERVAL`      | 15(分)  | `src/shared/settings.ts:15`(MIN_INTERVAL_MINUTES)                  |
-| `DEFAULT_RETENTION` | 30(日)  | `src/shared/settings.ts:18`(DEFAULT_EXPIRED_RETENTION_DAYS)        |
-| `STATUS_CHUNK`      | 50(件)  | `src/background/watchCycle.ts:104`(NOTIFICATION_STATUS_CHUNK_SIZE) |
-| `SEARCH_LIMIT`      | 100(件) | `src/background/queries.ts:21`(WATCH_ISSUES_AND_PRS_QUERY)         |
+| 名前                | 値      | 根拠                                                              |
+| ------------------- | ------- | ----------------------------------------------------------------- |
+| `DEFAULT_INTERVAL`  | 15(分)  | `src/shared/settings.ts:8`(DEFAULT_INTERVAL_MINUTES)              |
+| `MIN_INTERVAL`      | 15(分)  | `src/shared/settings.ts:15`(MIN_INTERVAL_MINUTES)                 |
+| `DEFAULT_RETENTION` | 30(日)  | `src/shared/settings.ts:18`(DEFAULT_EXPIRED_RETENTION_DAYS)       |
+| `STATUS_CHUNK`      | 50(件)  | `src/background/watchCycle.ts:93`(NOTIFICATION_STATUS_CHUNK_SIZE) |
+| `SEARCH_LIMIT`      | 100(件) | `src/background/queries.ts:21`(WATCH_ISSUES_AND_PRS_QUERY)        |
 
 ## 2. 状態変数
 
@@ -88,26 +88,29 @@
 | <a id="st-v09"></a>ST-V09 | `sync.autoRemoveExpired`        | `Bool`          | 真     | 設定画面   |
 | <a id="st-v10"></a>ST-V10 | `sync.expiredRetentionDays`     | `Number`        | 30     | 設定画面   |
 
-- **根拠**: `src/background/watchCycle.ts:218-262`(loadSyncSettings)、`src/options/optionsApp.tsx:183-196`(handleSubmit)、`src/popup/App.tsx:634`(toggleScheduledWatchPause)
+- **根拠**: `src/shared/syncSettings.ts:7-18`(SyncSettings)、`:21-32`(SYNC_SETTINGS_DEFAULTS)、`:38-54`(loadSyncSettings)、`src/options/optionsApp.tsx:162-204`(handleSubmit)、`src/popup/App.tsx:570-583`(toggleScheduledWatchPause)
 
 ### 2.2 `chrome.storage.local`
 
-| ID                        | 変数                           | 型                        | 初期値 | 書き込む側                                    |
-| ------------------------- | ------------------------------ | ------------------------- | ------ | --------------------------------------------- |
-| <a id="st-v11"></a>ST-V11 | `local.lastCheckedAt`          | `Instant?`                | `none` | 監視サイクル、設定画面(`none` に戻すだけ)     |
-| <a id="st-v12"></a>ST-V12 | `local.notifications`          | `Seq<StoredNotification>` | `[]`   | 監視サイクル、SW の起動処理、popup            |
-| <a id="st-v13"></a>ST-V13 | `local.readNotificationIds`    | `Seq<NodeId>`             | `[]`   | 監視サイクル、popup                           |
-| <a id="st-v14"></a>ST-V14 | `local.badgeCount`             | `Int`                     | 0      | 監視サイクル、SW の起動処理、popup            |
-| <a id="st-v15"></a>ST-V15 | `local.workflowRuns`           | `Seq<WorkflowRun>`        | `[]`   | 監視サイクル                                  |
-| <a id="st-v16"></a>ST-V16 | `local.viewerLogin`            | `String?`                 | `none` | 監視サイクル                                  |
-| <a id="st-v17"></a>ST-V17 | `local.viewerLoginPatKey`      | `String?`                 | `none` | 監視サイクル                                  |
-| <a id="st-v18"></a>ST-V18 | `local.encryptedPat`           | `EncryptedPat?`           | `none` | `05-credentials.md` で定める                  |
-| <a id="st-v19"></a>ST-V19 | `local.patCurrentStartupAt`    | `String?`                 | `none` | `05-credentials.md` で定める                  |
-| <a id="st-v20"></a>ST-V20 | `local.patPreviousStartupAt`   | `String?`                 | `none` | `05-credentials.md` で定める                  |
-| <a id="st-v21"></a>ST-V21 | `local.latestReleaseVersion`   | `String?`                 | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01)) |
-| <a id="st-v22"></a>ST-V22 | `local.latestReleaseCheckedAt` | `Instant?`                | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01)) |
+| ID                        | 変数                           | 型                        | 初期値 | 書き込む側                                                   |
+| ------------------------- | ------------------------------ | ------------------------- | ------ | ------------------------------------------------------------ |
+| <a id="st-v11"></a>ST-V11 | `local.lastCheckedAt`          | `Instant?`                | `none` | 監視サイクル、設定画面(`none` に戻すだけ)                    |
+| <a id="st-v12"></a>ST-V12 | `local.notifications`          | `Seq<StoredNotification>` | `[]`   | [NS-D13](03-notification-store.md#ns-d13) を使う遷移         |
+| <a id="st-v13"></a>ST-V13 | `local.readNotificationIds`    | `Seq<NodeId>`             | `[]`   | 同上                                                         |
+| <a id="st-v14"></a>ST-V14 | `local.badgeCount`             | `Int`                     | 0      | 同上                                                         |
+| <a id="st-v15"></a>ST-V15 | `local.workflowRuns`           | `Seq<WorkflowRun>`        | `[]`   | 監視サイクル、設定の変更([WC-T18](04-watch-cycle.md#wc-t18)) |
+| <a id="st-v16"></a>ST-V16 | `local.viewerLogin`            | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
+| <a id="st-v17"></a>ST-V17 | `local.viewerLoginPatKey`      | `String?`                 | `none` | 監視サイクル、PAT の削除([CR-T04](05-credentials.md#cr-t04)) |
+| <a id="st-v18"></a>ST-V18 | `local.encryptedPat`           | `EncryptedPat?`           | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v19"></a>ST-V19 | `local.patCurrentStartupAt`    | `String?`                 | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v20"></a>ST-V20 | `local.patPreviousStartupAt`   | `String?`                 | `none` | `05-credentials.md` で定める                                 |
+| <a id="st-v21"></a>ST-V21 | `local.latestReleaseVersion`   | `String?`                 | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01))                |
+| <a id="st-v22"></a>ST-V22 | `local.latestReleaseCheckedAt` | `Instant?`                | `none` | 最新版の確認([EX-T01](09-external.md#ex-t01))                |
+| <a id="st-v31"></a>ST-V31 | `local.processedUpdates`       | `Map<NodeId, Instant>`    | `∅`    | 監視サイクル                                                 |
 
-- **根拠**: `src/background/runtimeStorage.ts:18-26`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/shared/releaseCheck.ts:21-24`(LATEST_RELEASE_DEFAULTS)、`src/options/optionsApp.tsx:248`(handleResetLastCheckedAt)
+- `local.lastCheckedAt` は、次の検索の基準時刻である。最後に監視した時刻より 60 秒以上前になる([DT-D15](02-detection.md#dt-d15))。
+- `local.processedUpdates` は、`local.lastCheckedAt` より後の更新のうち、通知へ反映済みのものを、項目の ID と更新時刻の対応表で表す([DT-D14](02-detection.md#dt-d14))。
+- **根拠**: `src/shared/runtimeStorage.ts:26-35`(LOCAL_RUNTIME_DEFAULTS)、`src/shared/patStorage.ts:9-13`(PAT_STORAGE_DEFAULTS)、`src/shared/releaseCheck.ts:21-24`(LATEST_RELEASE_DEFAULTS)、`src/options/optionsApp.tsx:234-239`(handleResetLastCheckedAt)
 
 ### 2.3 background のメモリ
 
@@ -119,7 +122,7 @@
 - `bg.cycle` は、コードの `runningWatchCycle`(実行中の Promise)と、サイクル内の処理位置をまとめて表した変数である。
 - `bg.runtimeState` はサイクルのたびに `local` から上書きされるため、独立した状態としての効果はない。
 - SW が止まると、どちらも初期値に戻る。
-- **根拠**: `src/background/watchCycle.ts:71-75`(RuntimeState)、`:108-119`(INITIAL_RUNTIME_STATE、runtimeState)、`:206-212`(hydrateRuntimeState)、`:654`(runningWatchCycle)
+- **根拠**: `src/background/watchCycle.ts:60-64`(RuntimeState)、`:95-106`(INITIAL_RUNTIME_STATE、runtimeState)、`:238-244`(hydrateRuntimeState)、`:684`(runningWatchCycle)
 
 ### 2.4 popup のメモリ
 
@@ -132,8 +135,8 @@
 | <a id="st-v27"></a>ST-V27 | `popup.workflowRuns`  | `Seq<WorkflowRun>`                                          | `[]`             | 最後に読み込んだ実行結果の写し |
 | <a id="st-v28"></a>ST-V28 | `popup.filter`        | `{ notifyDraftPr, notifyIssues, notifyAssignedIssuesOnly }` | `{ 真, 真, 偽 }` | 通知の絞り込み設定の写し       |
 
-- popup は `local` の変更を監視しない。写しが更新されるのは [NS-T01](03-notification-store.md#ns-t01) のときだけである。
-- **根拠**: `src/popup/App.tsx:337-341`、`:349-351`(notificationsRef、readIdsRef、filterSettingsRef)、`:421-432`(handleStorageChanged)
+- popup は `local` の変更を監視しない。通知と実行結果の写しが更新されるのは [NS-T01](03-notification-store.md#ns-t01) のとき、`popup.filter` の写しはこれに加えて `sync` が変わったとき([PU-T04](07-popup.md#pu-t04))である。
+- **根拠**: `src/popup/App.tsx:285-912`(App)、`:345-354`(reloadPopupState)、`:358-362`(handleStorageChanged)
 
 ### 2.5 Chrome が持つ状態
 
@@ -142,42 +145,60 @@
 | <a id="st-v29"></a>ST-V29 | `chrome.alarm`     | `{ periodInMinutes: Number }?` | `none` | 名前が `repo-watcher-watch` の周期アラーム |
 | <a id="st-v30"></a>ST-V30 | `chrome.badgeText` | `String`                       | `""`   | アイコンに表示中のバッジの文字列           |
 
-- **根拠**: `src/background/watchCycle.ts:101`(WATCH_ALARM_NAME)、`:341-346`(setBadge)、`:675-686`(setupAlarms)
+- **根拠**: `src/background/watchCycle.ts:90`(WATCH_ALARM_NAME)、`:705-715`(setupAlarms)、`src/shared/notificationStore.ts:54-59`(setBadge)
 
 ## 3. 読み込み時の正規化
 
-保存領域の値は、型が保証されていない。background は読むたびに次の関数で値を整える。ほかの文書で `sync.x` や `local.x` を読むと書いた場合は、正規化した後の値を指す。
+保存領域の値は、型が保証されていない。拡張は読むたびに次の関数で値を整える。ほかの文書で `sync.x` や `local.x` を読むと書いた場合は、正規化した後の値を指す。
 
 <a id="st-d06"></a>
 
 ### ST-D06 `sync` の正規化
 
-| 変数                                                  | 保存されている値 `v` から得る値                                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `sync.repos`                                          | `v` のまま。配列でない場合や空の場合は、サイクルが [WC-T05](04-watch-cycle.md#wc-t05) で読み飛ばされる |
-| `sync.workflows`                                      | `v` が配列なら `v`、それ以外は `[]`                                                                    |
-| `sync.intervalMinutes`                                | `Number(v)`。0 または数でなければ 15                                                                   |
-| `sync.expiredRetentionDays`                           | `Number(v)`。0 または数でなければ 30。負の数はそのまま通る                                             |
-| `sync.isWatchPaused`、`sync.notifyAssignedIssuesOnly` | `Boolean(v)`                                                                                           |
-| そのほかの真偽値                                      | `v` がなければ真、あれば `Boolean(v)`                                                                  |
+| 変数                                                  | 保存されている値 `v` から得る値                                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `sync.repos`                                          | `v` が配列なら `v`、それ以外は `[]`。空の場合は、サイクルが [WC-T05](04-watch-cycle.md#wc-t05) で読み飛ばされる |
+| `sync.workflows`                                      | `v` が配列なら `v`、それ以外は `[]`                                                                             |
+| `sync.intervalMinutes`                                | `Number(v)`。0 または数でなければ 15                                                                            |
+| `sync.expiredRetentionDays`                           | `Number(v)`。0 または数でなければ 30。負の数はそのまま通る                                                      |
+| `sync.isWatchPaused`、`sync.notifyAssignedIssuesOnly` | `Boolean(v)`                                                                                                    |
+| そのほかの真偽値                                      | `v` がなければ真、あれば `Boolean(v)`                                                                           |
 
 - 配列の要素の形は検査しない。
-- **根拠**: `src/background/watchCycle.ts:245-256`(loadSyncSettings)
+- **根拠**: `src/shared/syncSettings.ts:38-54`(loadSyncSettings)
 
 <a id="st-d07"></a>
 
 ### ST-D07 `local` の正規化
 
-| 変数                                                                     | 保存されている値 `v` から得る値         |
-| ------------------------------------------------------------------------ | --------------------------------------- |
-| `local.lastCheckedAt`、`local.viewerLogin`、`local.viewerLoginPatKey`    | `v` が文字列なら `v`、それ以外は `none` |
-| `local.notifications`、`local.readNotificationIds`、`local.workflowRuns` | `v` が配列なら `v`、それ以外は `[]`     |
-| `local.badgeCount`                                                       | `Number(v ?? 0)`                        |
+| 変数                                                                     | 保存されている値 `v` から得る値            |
+| ------------------------------------------------------------------------ | ------------------------------------------ |
+| `local.lastCheckedAt`、`local.viewerLogin`、`local.viewerLoginPatKey`    | `v` が文字列なら `v`、それ以外は `none`    |
+| `local.notifications`、`local.readNotificationIds`、`local.workflowRuns` | `v` が配列なら `v`、それ以外は `[]`        |
+| `local.processedUpdates`                                                 | `v` がオブジェクトなら `v`、それ以外は `∅` |
+| `local.badgeCount`                                                       | `Number(v ?? 0)`                           |
 
 - 配列の要素の形と、`lastCheckedAt` が日時として読めるかは検査しない。読めない文字列が入っていると、サイクルは [WC-T07](04-watch-cycle.md#wc-t07) で失敗する。拡張自身が書くのは、秒精度の ISO 8601 文字列か `none` だけである。
-- **根拠**: `src/background/runtimeStorage.ts:32-46`(loadLocalRuntimeStorage)
+- **根拠**: `src/shared/runtimeStorage.ts:41-56`(loadLocalRuntimeStorage)
 
-## 4. 不変条件
+## 4. 排他
+
+<a id="st-d08"></a>
+
+### ST-D08 保存状態のロック
+
+拡張全体で共有する 1 つのロック `repo-watcher-store` がある([EX-A15](09-external.md#ex-a15))。`local` の次の変数を、読んだ値をもとに書き換える処理は、読み取りから書き込みまでをこのロックの中で行う。
+
+`local.notifications`、`local.readNotificationIds`、`local.badgeCount`、`local.workflowRuns`、`local.processedUpdates`
+
+- 同じロックを使う処理どうしは割り込まない。このため、この仕様書ではロックの中の処理を 1 つの遷移として書く。
+- ロックの中で GitHub とは通信しない。
+- 監視サイクルによる `local.viewerLogin` と `local.viewerLoginPatKey` の書き込みと、設定画面での PAT の削除も、このロックの中で行う。
+- `sync` と、PAT の保存と読み出しは、このロックの対象ではない。
+- 設定画面による `local.lastCheckedAt` のリセットは、読まずに書くだけなので、ロックを使わない。
+- **根拠**: `src/shared/notificationStore.ts:30-32`(withStoreLock)、`:69-90`(updateNotificationStore)
+
+## 5. 不変条件
 
 <a id="st-i01"></a>
 
@@ -230,10 +251,9 @@
 
 `∀ r ∈ local.readNotificationIds : r ∈ ids(local.notifications)`
 
-- **判定**: 不成立
-- **反例 1**: 既読の通知が期限切れで消える([WC-T02](04-watch-cycle.md#wc-t02))。このとき既読 ID は残る。【実行】
-- **反例 2**: popup を開いたまま監視サイクルが終わると、既読の通知は消えるが `popup.readIds` には残る。その後に popup で既読を切り替えると、消えた通知の ID が書き戻される([NS-T03](03-notification-store.md#ns-t03))。【実行】
-- **影響**: 残った ID の項目が次のサイクルで検知されると、その検知は捨てられる([KG-21](90-known-gaps.md#kg-21))。【実行】
+- **判定**: 成立
+- **理由**: 2 つの変数を書くのは [NS-D13](03-notification-store.md#ns-d13) だけで、書くたびに、通知のない既読 ID を取り除く。
+- **補足**: v1.2.1 までの版が残した ID は、最初の NS-D13(SW の起動処理を含む)で消える。
 
 <a id="st-i07"></a>
 
@@ -243,7 +263,5 @@
 
 `badge` は [NS-D06](03-notification-store.md#ns-d06) で定める。
 
-- **判定**: 不成立
-- **反例 1**: popup の写しの後始末が、古い実行結果で計算する([NS-T02](03-notification-store.md#ns-t02)、[KG-01](90-known-gaps.md#kg-01))。
-- **反例 2**: `sync.notifyIssues` または `sync.notifyAssignedIssuesOnly` を変えても再計算されない([WC-T04](04-watch-cycle.md#wc-t04)、[KG-10](90-known-gaps.md#kg-10))。
-- **成立する範囲**: 監視サイクルの保存([WC-T13](04-watch-cycle.md#wc-t13))の直後は、`sync` がサイクルの開始時から変わっていなければ成り立つ。
+- **判定**: 条件つき成立。`sync` が変わってから、その変更の処理([WC-T18](04-watch-cycle.md#wc-t18))が終わるまでの間を除く。
+- **理由**: 右辺の `local` の変数を書くのは [NS-D13](03-notification-store.md#ns-d13) だけで、書くたびに、書いた後の状態と現在の設定から計算し直す。
