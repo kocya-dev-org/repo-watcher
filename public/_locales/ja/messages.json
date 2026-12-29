@@ -201,6 +201,26 @@
     "message": "追加",
     "description": "リポジトリ追加ボタン"
   },
+  "repoDialog_errorInvalid": {
+    "message": "owner/repo の形式で入力してください: $repo$",
+    "description": "Invalid repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
+  },
+  "repoDialog_errorDuplicate": {
+    "message": "重複しています: $repo$",
+    "description": "Duplicated repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
+  },
   "repoDialog_cancel": {
     "message": "キャンセル",
     "description": "リポジトリダイアログキャンセル"
@@ -398,5 +418,9 @@
   "workflows_ok": { "message": "OK", "description": "確定ボタン" },
   "workflows_resultSuccess": { "message": "Success", "description": "成功結果ラベル" },
   "workflows_resultFailure": { "message": "Failure", "description": "失敗結果ラベル" },
+  "workflows_resultInProgress": { "message": "実行中", "description": "Queued or running run label" },
+  "workflows_resultCancelled": { "message": "キャンセル", "description": "Cancelled run label" },
+  "workflows_resultSkipped": { "message": "スキップ", "description": "Skipped run label" },
+  "workflows_resultOther": { "message": "その他", "description": "Label for neutral and stale runs" },
   "popup_tabs_workflow": { "message": "Workflows", "description": "ワークフロータブ" }
 }

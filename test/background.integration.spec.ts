@@ -1426,4 +1426,167 @@ describe('background integration', () => {
     expect(chromeMock.getLocalState().latestReleaseVersion).toBeNull();
     expect(chromeMock.chrome.action.setBadgeText).toHaveBeenCalled();
   });
+
+  describe('サイクルの途中と前後の変更', () => {
+    const DETECTED_AT = '2026-05-06T07:30:00.000Z';
+    const stored = (id: string, repo = 'repo') => ({
+      id,
+      kinds: ['new'],
+      sourceNodeId: id,
+      isPullRequest: false,
+      owner: 'octo',
+      repo,
+      number: 1,
+      title: id,
+      url: '',
+      detectedAt: DETECTED_AT,
+      isPresentInLatestResult: true,
+    });
+    const node = (id: string, updatedAt: string, repo = 'repo') => ({
+      __typename: 'Issue',
+      id,
+      number: 1,
+      title: id,
+      url: '',
+      createdAt: updatedAt,
+      updatedAt,
+      repository: { name: repo, owner: { login: 'octo' } },
+    });
+    const refresh = () =>
+      new Promise<unknown>((resolve) => {
+        chromeMock.chrome.runtime.sendMessage({ type: 'refresh-watch-cycle' }, resolve);
+      });
+    const notificationIds = () =>
+      ((chromeMock.getLocalState().notifications ?? []) as { id: string }[]).map(({ id }) => id);
+
+    /** Issue の検索結果と、状態の問い合わせへの応答を決める。 */
+    function mockGithub(issues: unknown[], statuses: (nodeIds: string[]) => unknown = openStatuses) {
+      backgroundMocks.client.mockImplementation(
+        async (query: string, variables?: { repoQuery?: string; nodeIds?: string[] }) => {
+          if (query.includes('GetViewer')) return { viewer: { login: 'viewer' } };
+          if (query.includes('WatchIssuesAndPRs')) {
+            return { search: { nodes: variables?.repoQuery?.includes('is:issue') ? issues : [] } };
+          }
+          return statuses(variables?.nodeIds ?? []);
+        },
+      );
+    }
+    const openStatuses = (nodeIds: string[]) => ({
+      nodes: nodeIds.map((id) => ({ __typename: 'Issue', id, closed: false })),
+    });
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      chromeMock.setSyncState({
+        repos: ['repo', 'other'].map((name) => ({ owner: 'octo', name })),
+        autoRemoveExpired: false,
+      });
+    });
+
+    it('KG-05 存在しない項目を取り除き、権限などで取得できない項目は残して続ける', async () => {
+      chromeMock.setLocalState({
+        lastCheckedAt: '2026-05-06T07:00:00Z',
+        notifications: [stored('GONE'), stored('FORBIDDEN'), stored('OPEN')],
+      });
+      mockGithub([], () => {
+        throw Object.assign(new Error('partial'), {
+          data: { nodes: [null, null, { __typename: 'Issue', id: 'OPEN', closed: false }] },
+          errors: [
+            { type: 'NOT_FOUND', path: ['nodes', 0] },
+            { type: 'FORBIDDEN', path: ['nodes', 1] },
+          ],
+        });
+      });
+      await importBackground();
+
+      expect(await refresh()).toEqual({ ok: true });
+      expect(notificationIds()).toEqual(['FORBIDDEN', 'OPEN']);
+    });
+
+    it('KG-05 項目ごとではないエラーなら、サイクルを失敗とする', async () => {
+      const lastCheckedAt = '2026-05-06T07:00:00Z';
+      chromeMock.setLocalState({ lastCheckedAt, notifications: [stored('I1')] });
+      mockGithub([], () => {
+        throw Object.assign(new Error('rate limited'), { data: { nodes: null }, errors: [{ type: 'RATE_LIMITED' }] });
+      });
+      await importBackground();
+
+      expect(await refresh()).toMatchObject({ ok: false });
+      expect(chromeMock.getLocalState()).toMatchObject({ lastCheckedAt, notifications: [{ id: 'I1' }] });
+    });
+
+    it('KG-12 サイクルの途中で監視から外したリポジトリの通知を保存しない', async () => {
+      chromeMock.setLocalState({ lastCheckedAt: '2026-05-06T07:00:00Z', notifications: [stored('OLD', 'other')] });
+      mockGithub([node('NEW', '2026-05-06T08:00:00Z', 'Other'), node('KEPT', '2026-05-06T08:00:00Z')], (nodeIds) => {
+        chromeMock.chrome.storage.sync.set({ repos: [{ owner: 'octo', name: 'repo' }] });
+        return openStatuses(nodeIds);
+      });
+      await importBackground();
+
+      expect(await refresh()).toEqual({ ok: true });
+      expect(notificationIds()).toEqual(['KEPT']);
+    });
+
+    it('KG-12 監視から外したワークフローの結果を、すぐに取り除く', async () => {
+      const workflows = [1, 2].map((workflowId) => ({ owner: 'octo', name: 'repo', workflowId }));
+      const runs = workflows.map(({ workflowId }) => ({
+        owner: 'octo',
+        repo: 'repo',
+        workflowId,
+        conclusion: 'failure',
+      }));
+      chromeMock.setSyncState({ workflows, autoRemoveExpired: false });
+      chromeMock.setLocalState({ workflowRuns: runs, badgeCount: 2 });
+      await importBackground();
+
+      chromeMock.chrome.storage.sync.set({ workflows: [workflows[1]] });
+      await flushPromises();
+      expect(chromeMock.getLocalState()).toMatchObject({ workflowRuns: [runs[1]], badgeCount: 1 });
+    });
+
+    it('KG-15 問い合わせている間に PAT が削除されたら、ログイン名を保存しない', async () => {
+      mockGithub([]);
+      backgroundMocks.loadDecryptedPat.mockResolvedValueOnce('github_pat_test_value').mockResolvedValue(null);
+      await importBackground();
+
+      expect(await refresh()).toEqual({ ok: true });
+      expect(chromeMock.getLocalState().viewerLogin).toBeUndefined();
+      expect(chromeMock.getLocalState().viewerLoginPatKey).toBeUndefined();
+    });
+
+    it('KG-03 続けて監視しても、既読にした同じ更新は再び通知しない', async () => {
+      const updatedAt = new Date(Date.now() - 10_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      chromeMock.setLocalState({ lastCheckedAt: '2026-05-06T07:00:00Z' });
+      mockGithub([node('I1', updatedAt)]);
+      await importBackground();
+      await refresh();
+      expect(notificationIds()).toEqual(['I1']);
+
+      chromeMock.setLocalState({ ...chromeMock.getLocalState(), notifications: [] });
+      await refresh();
+      expect(notificationIds()).toEqual([]);
+
+      // 最終チェック日時をリセットすると、調べ直して通知する
+      chromeMock.setLocalState({ ...chromeMock.getLocalState(), lastCheckedAt: null });
+      await refresh();
+      expect(notificationIds()).toEqual(
+        // 今日の 0 時より前の更新なら、リセット後も範囲に入らない
+        new Date(updatedAt) > new Date(new Date().setHours(0, 0, 0, 0)) ? ['I1'] : [],
+      );
+    });
+
+    it('KG-14 最後の popup が閉じたときだけ、既読の通知を取り除く', async () => {
+      chromeMock.setLocalState({ notifications: [stored('I1'), stored('I2')], readNotificationIds: ['I1'] });
+      await importBackground();
+      const [first, second] = [0, 1].map(() => chromeMock.chrome.runtime.connect({ name: 'popup' }));
+
+      first.disconnect();
+      await flushPromises();
+      expect(notificationIds()).toEqual(['I1', 'I2']);
+
+      second.disconnect();
+      await flushPromises();
+      expect(chromeMock.getLocalState()).toMatchObject({ notifications: [{ id: 'I2' }], readNotificationIds: [] });
+    });
+  });
 });

@@ -219,17 +219,8 @@ describe('options App', () => {
     await flushPromises();
 
     expect(chromeMock.chrome.storage.sync.set).toHaveBeenCalledWith(
-      {
-        repos: [{ owner: 'octo', name: 'repo1', color: '#ff0000' }],
-        workflows: [],
-        intervalMinutes: 30,
-        notifyDraftPr: true,
-        autoRemoveClosed: true,
-        notifyIssues: true,
-        notifyAssignedIssuesOnly: false,
-        autoRemoveExpired: true,
-        expiredRetentionDays: 30,
-      },
+      // KG-16 変えた項目だけを書く
+      { repos: [{ owner: 'octo', name: 'repo1', color: '#ff0000' }], intervalMinutes: 30 },
       expect.any(Function),
     );
     expect(patStorageMocks.saveEncryptedPat).toHaveBeenCalledWith('github_pat_new_value');
@@ -447,10 +438,7 @@ describe('options App', () => {
     });
     await flushPromises();
 
-    expect(chromeMock.chrome.storage.sync.set).toHaveBeenCalledWith(
-      expect.objectContaining({ autoRemoveExpired: true, expiredRetentionDays: 60 }),
-      expect.any(Function),
-    );
+    expect(chromeMock.chrome.storage.sync.set).toHaveBeenCalledWith({ expiredRetentionDays: 60 }, expect.any(Function));
 
     await view.unmount();
   });
@@ -523,6 +511,119 @@ describe('options App', () => {
 
     expect(view.container.textContent).toContain('保存に失敗しました');
 
+    await view.unmount();
+  });
+
+  async function submit(container: HTMLElement) {
+    await act(async () => {
+      container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flushPromises();
+  }
+
+  async function click(container: HTMLElement, text: string) {
+    await act(async () => findButton(container, text)?.click());
+    await flushPromises();
+  }
+
+  it('KG-13 設定を保存できなければ、失敗を表示する', async () => {
+    const view = await renderReact(<OptionsApp />);
+    await setTextValue(view.container.querySelector('input[aria-label="監視間隔"]') as HTMLInputElement, '30');
+    chromeMock.failNextSet('sync');
+    await submit(view.container);
+
+    expect(view.container.textContent).toContain('保存に失敗しました');
+    expect(view.container.textContent).not.toContain('保存しました');
+    await view.unmount();
+  });
+
+  it('KG-16 設定を読み込むまでは保存できない', async () => {
+    chromeMock.setSyncState({ repos: [{ owner: 'octo', name: 'repo' }] });
+    chromeMock.chrome.storage.sync.get.mockImplementationOnce(() => {});
+    const view = await renderReact(<OptionsApp />);
+
+    expect(view.container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    await submit(view.container);
+    expect(chromeMock.chrome.storage.sync.set).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('KG-16 別の画面で変わった項目を残し、保存後に表示へ反映する', async () => {
+    const view = await renderReact(<OptionsApp />);
+    chromeMock.setSyncState({ expiredRetentionDays: 7 });
+    await setTextValue(view.container.querySelector('input[aria-label="監視間隔"]') as HTMLInputElement, '30');
+    await submit(view.container);
+
+    expect(chromeMock.getSyncState()).toEqual({ expiredRetentionDays: 7, intervalMinutes: 30 });
+    expect(view.container.querySelector<HTMLInputElement>('input[aria-label="通知を保持する日数"]')?.value).toBe('7');
+    await view.unmount();
+  });
+
+  it('KG-18 形式の違うリポジトリと重複を知らせ、直すまで確定しない', async () => {
+    const view = await renderReact(<OptionsApp />);
+    await click(view.container, 'リポジトリ設定');
+    const inputs = () => view.container.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="text"]');
+    const rows = ['octo/repo', 'https://github.com/octo/repo', 'Octo/Repo', 'octo/a b', ''];
+    for (const [index, row] of rows.entries()) {
+      await click(view.container, '追加');
+      await setTextValue(inputs()[index], row);
+    }
+    await click(view.container, 'OK');
+
+    const alert = view.container.querySelector('[role="dialog"] [role="alert"]');
+    expect(Array.from(alert?.children ?? [], (item) => item.textContent)).toEqual([
+      'owner/repo の形式で入力してください: https://github.com/octo/repo',
+      '重複しています: Octo/Repo',
+      'owner/repo の形式で入力してください: octo/a b',
+    ]);
+
+    for (const index of [1, 2, 3]) {
+      await setTextValue(inputs()[index], '');
+    }
+    await click(view.container, 'OK');
+    expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(view.container.querySelector('[aria-label="監視対象リポジトリ一覧"]')?.textContent).toBe('octo/repo');
+    await view.unmount();
+  });
+
+  it('KG-19 一覧を取得できないリポジトリの選択を残し、ほかのリポジトリを設定できる', async () => {
+    const workflow = (name: string, workflowId: number) => ({
+      owner: 'octo',
+      name,
+      workflowId,
+      workflowName: `workflow ${workflowId}`,
+      path: `.github/workflows/${workflowId}.yml`,
+    });
+    chromeMock.setSyncState({
+      repos: [
+        { owner: 'octo', name: 'ok' },
+        { owner: 'octo', name: 'failing' },
+      ],
+      workflows: [workflow('failing', 9), workflow('ok', 8)],
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/failing/')
+          ? { ok: false, status: 404 }
+          : {
+              ok: true,
+              json: async () => ({ workflows: [{ id: 1, name: 'workflow 1', path: '.github/workflows/1.yml' }] }),
+            },
+      ),
+    );
+    const view = await renderReact(<OptionsApp />);
+    await click(view.container, 'ワークフロー設定');
+
+    const dialog = view.container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    await act(async () => dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(view.container, 'OK');
+    await submit(view.container);
+
+    // 取得できた ok から消えていた 8 は外れ、確かめられない failing の 9 は残る
+    expect(chromeMock.getSyncState().workflows).toEqual([workflow('failing', 9), workflow('ok', 1)]);
+    vi.unstubAllGlobals();
     await view.unmount();
   });
 });

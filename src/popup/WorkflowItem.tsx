@@ -2,14 +2,14 @@ import React from 'react';
 
 import { COLORS } from '../shared/colors';
 import { getMessage } from '../shared/i18n';
-import { getWorkflowResultColor, type WorkflowRunResult } from '../shared/workflows';
+import { getWorkflowResultDisplay, type WorkflowRunResult } from '../shared/workflows';
 
 type WorkflowItemProps = { run: WorkflowRunResult };
 
 const WorkflowItem: React.FC<WorkflowItemProps> = ({ run }) => {
   const t = getMessage;
-  const color = COLORS[getWorkflowResultColor(run.conclusion)];
-  const label = run.conclusion === 'success' ? t('workflows.resultSuccess') : t('workflows.resultFailure');
+  const { labelKey, color: colorName } = getWorkflowResultDisplay(run.conclusion);
+  const color = COLORS[colorName];
   return (
     <div
       style={{
@@ -36,7 +36,7 @@ const WorkflowItem: React.FC<WorkflowItemProps> = ({ run }) => {
         {run.workflowName}
       </a>
       <a href={run.htmlUrl} target="_blank" rel="noreferrer" style={{ color, fontWeight: 600, flexShrink: 0 }}>
-        {label}
+        {t(labelKey)}
       </a>
     </div>
   );

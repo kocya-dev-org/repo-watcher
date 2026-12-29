@@ -13,23 +13,26 @@ import IconButton from '@mui/material/IconButton';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import {
-  calculateUnreadCount,
-  filterNotificationsByDraftSetting,
-  filterNotificationsByIssueSettings,
-  formatBadgeText,
+  filterNotificationsBySettings,
   pruneReadNotifications,
-  toggleNotificationRead,
+  type NotificationFilterSettings,
   type StoredNotification,
 } from '../shared/notifications';
-import { REFRESH_WATCH_CYCLE_MESSAGE, type RefreshWatchCycleResponse } from '../shared/runtimeMessages';
+import { pruneRead, updateNotificationStore } from '../shared/notificationStore';
+import {
+  POPUP_PORT_NAME,
+  REFRESH_WATCH_CYCLE_MESSAGE,
+  type RefreshWatchCycleResponse,
+} from '../shared/runtimeMessages';
 import { DEFAULT_REPO_COLOR, isValidRepo, type WatchTargetRepo } from '../shared/repositories';
+import { loadLocalRuntimeStorage } from '../shared/runtimeStorage';
+import { loadSyncSettings, SYNC_SETTINGS_DEFAULTS, type SyncSettings } from '../shared/syncSettings';
 import { COLORS } from '../shared/colors';
 import { getMessage } from '../shared/i18n';
 import NotificationItem from './NotificationItem';
 import { getHelpUrl, getWebStoreUrl } from '../shared/linkUrls';
 import { isNewerVersion } from '../shared/releaseCheck';
 import type { WorkflowRunResult } from '../shared/workflows';
-import { isWorkflowFailure } from '../shared/workflows';
 import WorkflowItem from './WorkflowItem';
 import { repositoryGroupHeaderButtonStyle, repositoryGroupHeaderStyle } from '../shared/repositoryGroupHeaderStyles';
 
@@ -40,45 +43,10 @@ type GroupedNotifications = {
 
 type NotificationTab = 'pull_request' | 'issue' | 'workflow';
 
-type PopupSettings = {
-  repos: WatchTargetRepo[];
-  isWatchPaused: boolean;
-  notifyDraftPr: boolean;
-  notifyIssues: boolean;
-  notifyAssignedIssuesOnly: boolean;
-};
+type PopupSettings = NotificationFilterSettings & Pick<SyncSettings, 'repos' | 'isWatchPaused'>;
 
-/** バッジ・表示の絞り込みに使う通知設定。 */
-type NotificationFilterSettings = Pick<PopupSettings, 'notifyDraftPr' | 'notifyIssues' | 'notifyAssignedIssuesOnly'>;
-
-const DEFAULT_FILTER_SETTINGS: NotificationFilterSettings = {
-  notifyDraftPr: true,
-  notifyIssues: true,
-  notifyAssignedIssuesOnly: false,
-};
-
-/**
- * ドラフト PR 設定と Issue 設定の両方を適用して通知一覧を絞り込む。
- * @param items 通知一覧
- * @param filterSettings 通知設定
- * @returns 設定に応じた通知一覧
- */
-function filterNotificationsBySettings(
-  items: StoredNotification[],
-  filterSettings: NotificationFilterSettings,
-): StoredNotification[] {
-  return filterNotificationsByIssueSettings(
-    filterNotificationsByDraftSetting(items, filterSettings.notifyDraftPr),
-    filterSettings.notifyIssues,
-    filterSettings.notifyAssignedIssuesOnly,
-  );
-}
-
-type PopupLocalState = {
-  notifications: StoredNotification[];
-  readNotificationIds: string[];
-  workflowRuns: WorkflowRunResult[];
-};
+/** background との接続が切れたときに、つなぎ直すまでの時間 (ミリ秒)。 */
+const RECONNECT_DELAY_MS = 1_000;
 
 type NotificationRepositoryOption = {
   value: string;
@@ -270,41 +238,23 @@ function getBulkReadState(items: StoredNotification[], readIds: Set<string>): Bu
   return 'partial';
 }
 
-function loadPopupLocalState(): Promise<PopupLocalState> {
-  return new Promise((resolve) => {
-    chrome.storage.local.get({ notifications: [], readNotificationIds: [], workflowRuns: [] }, (items) => {
-      resolve({
-        notifications: Array.isArray(items.notifications) ? (items.notifications as StoredNotification[]) : [],
-        readNotificationIds: Array.isArray(items.readNotificationIds) ? (items.readNotificationIds as string[]) : [],
-        workflowRuns: Array.isArray(items.workflowRuns) ? (items.workflowRuns as WorkflowRunResult[]) : [],
-      });
-    });
-  });
-}
-
-function loadPopupSettings(): Promise<PopupSettings> {
-  return new Promise((resolve) => {
-    chrome.storage.sync.get(
-      {
-        repos: [],
-        isWatchPaused: false,
-        notifyDraftPr: true,
-        notifyIssues: true,
-        notifyAssignedIssuesOnly: false,
-      },
-      (items) => {
-        const repos = Array.isArray(items.repos) ? items.repos.filter(isValidRepo) : [];
-
-        resolve({
-          repos,
-          isWatchPaused: Boolean(items.isWatchPaused),
-          notifyDraftPr: items.notifyDraftPr === undefined ? true : Boolean(items.notifyDraftPr),
-          notifyIssues: items.notifyIssues === undefined ? true : Boolean(items.notifyIssues),
-          notifyAssignedIssuesOnly: Boolean(items.notifyAssignedIssuesOnly),
-        });
-      },
-    );
-  });
+/**
+ * 既読の通知を取り除いてから、popup に表示する状態を読み込む。
+ *
+ * 取り除いた結果を保存できない場合も、一覧は表示する。
+ * @returns 表示する状態と設定
+ */
+async function loadPopupState() {
+  try {
+    return await updateNotificationStore(pruneRead);
+  } catch (error) {
+    console.error('既読の通知を取り除けませんでした:', error);
+    const [state, settings] = await Promise.all([loadLocalRuntimeStorage(), loadSyncSettings()]);
+    return {
+      state: { ...state, notifications: pruneReadNotifications(state.notifications, state.readNotificationIds) },
+      settings,
+    };
+  }
 }
 
 function requestWatchCycleRefresh(): Promise<RefreshWatchCycleResponse> {
@@ -346,9 +296,7 @@ const App: React.FC = () => {
   const [selectedRepositories, setSelectedRepositories] = useState<string[]>([]);
   const [collapsedRepositories, setCollapsedRepositories] = useState<Set<string>>(new Set());
   const [hasUpdate, setHasUpdate] = useState(false);
-  const notificationsRef = useRef<StoredNotification[]>([]);
   const readIdsRef = useRef<Set<string>>(new Set());
-  const filterSettingsRef = useRef<NotificationFilterSettings>(DEFAULT_FILTER_SETTINGS);
   const menuPopoverRef = useRef<HTMLDivElement>(null);
 
   const manifestVersion = chrome.runtime.getManifest().version;
@@ -383,45 +331,33 @@ const App: React.FC = () => {
     };
   }, []);
 
-  const reloadPopupState = useCallback(async () => {
-    const [localState, popupSettings] = await Promise.all([loadPopupLocalState(), loadPopupSettings()]);
-    filterSettingsRef.current = popupSettings;
-    const finalizedLocalState = pruneReadNotifications(localState.notifications, localState.readNotificationIds);
-    const badgeNotifications = filterNotificationsBySettings(finalizedLocalState.notifications, popupSettings);
-    const workflowFailureCount = localState.workflowRuns.filter((run) => isWorkflowFailure(run.conclusion)).length;
-    const badgeCount =
-      calculateUnreadCount(badgeNotifications, finalizedLocalState.readNotificationIds) + workflowFailureCount;
-
-    if (
-      finalizedLocalState.readNotificationIds.length !== localState.readNotificationIds.length ||
-      finalizedLocalState.notifications.length !== localState.notifications.length
-    ) {
-      chrome.storage.local.set({ ...finalizedLocalState, badgeCount });
-      chrome.action.setBadgeText({ text: formatBadgeText(badgeCount) });
-    } else if (finalizedLocalState.badgeCount !== badgeCount) {
-      chrome.storage.local.set({ badgeCount });
-      chrome.action.setBadgeText({ text: formatBadgeText(badgeCount) });
-    }
-
+  const applySettings = useCallback((syncSettings: SyncSettings) => {
+    const popupSettings: PopupSettings = { ...syncSettings, repos: syncSettings.repos.filter(isValidRepo) };
     const availableRepositoryValues = new Set(listRepositoryOptions(popupSettings.repos).map((option) => option.value));
 
-    notificationsRef.current = finalizedLocalState.notifications;
-    readIdsRef.current = new Set(finalizedLocalState.readNotificationIds);
-    setNotifications(finalizedLocalState.notifications);
-    setWorkflowRuns(localState.workflowRuns);
-    setReadIds(new Set(readIdsRef.current));
     setSettings(popupSettings);
     setSelectedRepositories((current) => current.filter((value) => availableRepositoryValues.has(value)));
     if (availableRepositoryValues.size === 0) {
       setIsRepositoryMenuOpen(false);
     }
-    setIsLoading(false);
   }, []);
 
+  const reloadPopupState = useCallback(async () => {
+    const { state, settings: syncSettings } = await loadPopupState();
+
+    readIdsRef.current = new Set();
+    setReadIds(new Set());
+    setNotifications(state.notifications);
+    setWorkflowRuns(state.workflowRuns);
+    applySettings(syncSettings);
+    setIsLoading(false);
+  }, [applySettings]);
+
   useEffect(() => {
+    // 開いている間は既読の通知も一覧に残すため、設定だけを読み直す
     const handleStorageChanged = (_changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
       if (areaName === 'sync') {
-        void reloadPopupState();
+        void loadSyncSettings().then(applySettings);
       }
     };
 
@@ -429,7 +365,27 @@ const App: React.FC = () => {
     return () => {
       chrome.storage.onChanged.removeListener?.(handleStorageChanged);
     };
-  }, [reloadPopupState]);
+  }, [applySettings]);
+
+  useEffect(() => {
+    let port: chrome.runtime.Port | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // service worker が止まると接続も切れるので、popup が開いている間はつなぎ直す
+    const connect = () => {
+      port = chrome.runtime.connect({ name: POPUP_PORT_NAME });
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+      });
+    };
+
+    connect();
+    return () => {
+      clearTimeout(reconnectTimer);
+      port?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (settings?.notifyIssues === false && selectedTab === 'issue') {
@@ -451,56 +407,52 @@ const App: React.FC = () => {
     };
   }, [reloadPopupState]);
 
-  useEffect(
-    () => () => {
-      const finalized = pruneReadNotifications(notificationsRef.current, Array.from(readIdsRef.current));
-      const badgeNotifications = filterNotificationsBySettings(finalized.notifications, filterSettingsRef.current);
-      const workflowFailureCount = workflowRuns.filter((run) => isWorkflowFailure(run.conclusion)).length;
-      const badgeCount = calculateUnreadCount(badgeNotifications, finalized.readNotificationIds) + workflowFailureCount;
-
-      chrome.storage.local.set({ ...finalized, badgeCount });
-      chrome.action.setBadgeText({ text: formatBadgeText(badgeCount) });
-    },
-    [workflowRuns],
-  );
-
   /**
-   * 既読 ID 一覧を state / storage / badge に反映する。
-   * @param nextReadIds 更新後の既読通知 ID 一覧
+   * 通知の既読状態を state / storage / badge に反映する。
+   * @param ids 対象の通知 ID 一覧
+   * @param isRead 既読にするなら true、未読に戻すなら false
    */
-  const applyReadIds = (nextReadIds: string[]) => {
-    const badgeNotifications = filterNotificationsBySettings(notificationsRef.current, filterSettingsRef.current);
-    const workflowFailureCount = workflowRuns.filter((run) => isWorkflowFailure(run.conclusion)).length;
-    const newBadgeCount = calculateUnreadCount(badgeNotifications, nextReadIds) + workflowFailureCount;
+  const applyReadState = (ids: string[], isRead: boolean) => {
+    const withReadState = (current: Iterable<string>) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (isRead) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+      return next;
+    };
+    const previousReadIds = readIdsRef.current;
+    const showReadIds = (next: Set<string>) => {
+      readIdsRef.current = next;
+      setReadIds(next);
+    };
 
-    readIdsRef.current = new Set(nextReadIds);
-    setReadIds(new Set(readIdsRef.current));
-
-    chrome.storage.local.set(
-      {
-        readNotificationIds: nextReadIds,
-        badgeCount: newBadgeCount,
-      },
-      () => {
-        chrome.action.setBadgeText({ text: formatBadgeText(newBadgeCount) });
-      },
-    );
+    showReadIds(withReadState(previousReadIds));
+    updateNotificationStore((state) => ({
+      readNotificationIds: Array.from(withReadState(state.readNotificationIds)),
+    })).catch((error) => {
+      console.error('既読状態を保存できませんでした:', error);
+      showReadIds(previousReadIds);
+      setRefreshError(t('popup.refresh.errorFallback'));
+    });
   };
 
   /**
-   * 通知の既読/未読を切り替え、readNotificationIds とバッジを更新する。
+   * 通知の既読/未読を切り替え、保存状態とバッジを更新する。
    * @param id 切り替える通知 ID
    */
   const toggleReadAndUpdate = (id: string) => {
-    const nextReadIds = toggleNotificationRead(Array.from(readIdsRef.current), id);
-    applyReadIds(nextReadIds);
+    applyReadState([id], !readIdsRef.current.has(id));
   };
 
   const repositoryOptions = settings ? listRepositoryOptions(settings.repos) : [];
   const repositoryColorMap = settings ? buildRepositoryColorMap(settings.repos) : new Map<string, string>();
   const settingsFilteredNotifications = filterNotificationsBySettings(
     notifications,
-    settings ?? DEFAULT_FILTER_SETTINGS,
+    settings ?? SYNC_SETTINGS_DEFAULTS,
   );
   const filteredNotifications = filterNotificationsByRepositories(settingsFilteredNotifications, selectedRepositories);
   const { prs, issues } = groupByType(filteredNotifications);
@@ -597,19 +549,10 @@ const App: React.FC = () => {
    * 現在表示している一覧を一括で既読または未読へ切り替える。
    */
   const toggleBulkReadState = () => {
-    const nextReadIds = new Set(readIdsRef.current);
-
-    if (bulkReadState === 'all_read') {
-      for (const notification of activeNotifications) {
-        nextReadIds.delete(notification.id);
-      }
-    } else {
-      for (const notification of activeNotifications) {
-        nextReadIds.add(notification.id);
-      }
-    }
-
-    applyReadIds(Array.from(nextReadIds));
+    applyReadState(
+      activeNotifications.map((notification) => notification.id),
+      bulkReadState !== 'all_read',
+    );
   };
 
   const bulkReadButtonLabel =

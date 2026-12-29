@@ -48,3 +48,18 @@ if (!('showPopover' in HTMLElement.prototype)) {
     true,
   );
 }
+
+// jsdom には Web Locks がないため、要求された順に 1 つずつ動かす
+if (!('locks' in navigator)) {
+  let tail: Promise<unknown> = Promise.resolve();
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: (_name: string, run: () => Promise<unknown>) => {
+        const result = tail.then(run);
+        tail = result.catch(() => undefined);
+        return result;
+      },
+    },
+  });
+}

@@ -1,4 +1,5 @@
 import { decryptPat, encryptPat, type EncryptedPatPayload } from '../background/security';
+import { getStorage, setStorage } from './chromeStorage';
 
 export type StoredPatState = {
   encryptedPat: EncryptedPatPayload | null;
@@ -37,16 +38,13 @@ function isEncryptedPatPayload(value: unknown): value is EncryptedPatPayload {
  * PAT 関連の local storage 状態を読み込む。
  * @returns 保存済みの PAT 状態
  */
-export function loadStoredPatState(): Promise<StoredPatState> {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(PAT_STORAGE_DEFAULTS, (items) => {
-      resolve({
-        encryptedPat: isEncryptedPatPayload(items.encryptedPat) ? items.encryptedPat : null,
-        patCurrentStartupAt: typeof items.patCurrentStartupAt === 'string' ? items.patCurrentStartupAt : null,
-        patPreviousStartupAt: typeof items.patPreviousStartupAt === 'string' ? items.patPreviousStartupAt : null,
-      });
-    });
-  });
+export async function loadStoredPatState(): Promise<StoredPatState> {
+  const items = await getStorage('local', PAT_STORAGE_DEFAULTS);
+  return {
+    encryptedPat: isEncryptedPatPayload(items.encryptedPat) ? items.encryptedPat : null,
+    patCurrentStartupAt: typeof items.patCurrentStartupAt === 'string' ? items.patCurrentStartupAt : null,
+    patPreviousStartupAt: typeof items.patPreviousStartupAt === 'string' ? items.patPreviousStartupAt : null,
+  };
 }
 
 /**
@@ -54,9 +52,7 @@ export function loadStoredPatState(): Promise<StoredPatState> {
  * @param items 保存する差分
  */
 export function saveStoredPatState(items: Partial<StoredPatState>): Promise<void> {
-  return new Promise((resolve) => {
-    chrome.storage.local.set(items, () => resolve());
-  });
+  return setStorage('local', items);
 }
 
 /**
@@ -85,10 +81,10 @@ export async function saveEncryptedPat(pat: string): Promise<void> {
 }
 
 /**
- * 保存済み PAT を削除する。
+ * 保存済み PAT と、PAT から得たログイン名とハッシュを削除する。
  */
 export async function clearEncryptedPat(): Promise<void> {
-  await saveStoredPatState({ encryptedPat: null });
+  await setStorage('local', { encryptedPat: null, viewerLogin: null, viewerLoginPatKey: null });
 }
 
 /**
@@ -119,18 +115,24 @@ export async function loadDecryptedPat(): Promise<string | null> {
   }
 
   if (state.patPreviousStartupAt) {
+    let pat: string;
     try {
-      const pat = await decryptPat(state.encryptedPat, state.patPreviousStartupAt);
-      if (state.patCurrentStartupAt && state.patCurrentStartupAt !== state.patPreviousStartupAt) {
-        const encryptedPat = await encryptPat(pat, state.patCurrentStartupAt);
-        await saveStoredPatState({ encryptedPat });
-      }
-      return pat;
+      pat = await decryptPat(state.encryptedPat, state.patPreviousStartupAt);
     } catch {
       // 前回の起動時刻でも複号できない場合は、保存されている PAT を破棄して再入力させる。
       await clearEncryptedPat();
       return null;
     }
+
+    if (state.patCurrentStartupAt && state.patCurrentStartupAt !== state.patPreviousStartupAt) {
+      try {
+        await saveStoredPatState({ encryptedPat: await encryptPat(pat, state.patCurrentStartupAt) });
+      } catch (error) {
+        // PAT は読めているので使い続ける。保存されている暗号文は、次の読み出しで暗号化し直す。
+        console.error('PAT を暗号化し直せませんでした:', error);
+      }
+    }
+    return pat;
   }
 
   await clearEncryptedPat();

@@ -11,6 +11,7 @@ export async function renderReact(element: React.ReactElement) {
   await act(async () => {
     root?.render(element);
   });
+  await flushPromises();
 
   return {
     container,
@@ -31,6 +32,9 @@ export async function renderReact(element: React.ReactElement) {
 
 export async function flushPromises() {
   await act(async () => {
-    await Promise.resolve();
+    // 保存状態の更新は、ロック、読み取り、書き込みと続くため、数回では終わらない
+    for (let turn = 0; turn < 50; turn += 1) {
+      await Promise.resolve();
+    }
   });
 }

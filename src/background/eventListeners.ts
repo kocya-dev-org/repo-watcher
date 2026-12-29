@@ -1,15 +1,27 @@
+import { pruneRead, updateNotificationStore } from '../shared/notificationStore';
 import { rotateEncryptedPatForStartup } from '../shared/patStorage';
-import { isRefreshWatchCycleRequest, type RefreshWatchCycleResponse } from '../shared/runtimeMessages';
+import type { WatchTargetRepo } from '../shared/repositories';
+import { isRefreshWatchCycleRequest, POPUP_PORT_NAME, type RefreshWatchCycleResponse } from '../shared/runtimeMessages';
+import type { WatchTargetWorkflow } from '../shared/workflows';
 import { debugLog } from './logging';
 import { sanitizeError } from './security';
 import {
+  applySettingsChange,
   isScheduledWatchPaused,
-  restoreBadge,
   runWatchCycleOnce,
   setupAlarms,
   toErrorMessage,
   WATCH_ALARM_NAME,
 } from './watchCycle';
+
+/**
+ * storage の変更通知に含まれる値を配列として返す。
+ * @param value 変更前または変更後の値
+ * @returns 配列でなければ空の配列
+ */
+function toArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
 
 /**
  * background service worker が購読する Chrome イベントをまとめて登録する。
@@ -38,9 +50,39 @@ export function registerEventListeners() {
     if (changes.intervalMinutes || changes.repos || changes.isWatchPaused) {
       setupAlarms();
     }
-    if (changes.notifyDraftPr) {
-      void restoreBadge();
+    if (
+      changes.notifyDraftPr ||
+      changes.notifyIssues ||
+      changes.notifyAssignedIssuesOnly ||
+      changes.repos ||
+      changes.workflows
+    ) {
+      void applySettingsChange(
+        { repos: toArray<WatchTargetRepo>(changes.repos?.oldValue), workflows: toArray(changes.workflows?.oldValue) },
+        {
+          repos: toArray<WatchTargetRepo>(changes.repos?.newValue),
+          workflows: toArray<WatchTargetWorkflow>(changes.workflows?.newValue),
+        },
+      ).catch((err) => {
+        console.error('applying settings change failed', sanitizeError(err));
+      });
     }
+  });
+
+  // popup が閉じたら、既読の通知を取り除く
+  const popupPorts = new Set<chrome.runtime.Port>();
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== POPUP_PORT_NAME) {
+      return;
+    }
+
+    popupPorts.add(port);
+    port.onDisconnect.addListener(() => {
+      popupPorts.delete(port);
+      void updateNotificationStore((state) => (popupPorts.size === 0 ? pruneRead(state) : {})).catch((err) => {
+        console.error('pruning read notifications failed', sanitizeError(err));
+      });
+    });
   });
 
   // アラーム発火時に監視サイクルを実行する

@@ -7,6 +7,8 @@ export type WatchSearchTarget = 'pull_request' | 'issue';
 export type LatestNotificationStatus = {
   /** open 扱いの node ID 集合。 */
   openNodeIds: Set<string>;
+  /** 権限不足などで open か close か分からなかった node ID 集合。 */
+  unresolvedNodeIds: Set<string>;
   /** PullRequest node ID -> approved 状態の対応表。 */
   isApprovedByNodeId: Map<string, boolean>;
   /** PullRequest node ID -> changes requested 状態の対応表。 */
@@ -146,14 +148,15 @@ function isDateAfter(value: string | null | undefined, baseIso: string): boolean
  * 本文中に対象ユーザーへのメンションが含まれるか判定する。
  * @param text 判定対象の本文
  * @param viewerLogin ログイン名
- * @returns `@viewerLogin` を含む場合は true
+ * @returns `@viewerLogin` がひとまとまりで現れる場合は true。`@viewerLogin2` などの別の名前は含めない
  */
 function includesMention(text: string | null | undefined, viewerLogin: string): boolean {
   if (!text) {
     return false;
   }
 
-  return text.toLowerCase().includes(`@${viewerLogin}`.toLowerCase());
+  const escapedLogin = viewerLogin.replace(/[^A-Za-z0-9_-]/g, '\\$&');
+  return new RegExp(`(?<![A-Za-z0-9_-])@${escapedLogin}(?![A-Za-z0-9_-])`, 'i').test(text);
 }
 
 /**
@@ -438,8 +441,14 @@ export function applyLatestResultStatus(
   notifications: StoredNotification[],
   latestStatus: LatestNotificationStatus,
 ): StoredNotification[] {
-  const { openNodeIds, isApprovedByNodeId, isChangesRequestedByNodeId, isDraftByNodeId, commentCountByNodeId } =
-    latestStatus;
+  const {
+    openNodeIds,
+    unresolvedNodeIds,
+    isApprovedByNodeId,
+    isChangesRequestedByNodeId,
+    isDraftByNodeId,
+    commentCountByNodeId,
+  } = latestStatus;
   return notifications.map((notification) => {
     const hasApprovedInfo = notification.sourceNodeId ? isApprovedByNodeId.has(notification.sourceNodeId) : false;
     const hasChangesRequestedInfo = notification.sourceNodeId
@@ -449,7 +458,11 @@ export function applyLatestResultStatus(
     const hasCommentCountInfo = notification.sourceNodeId ? commentCountByNodeId.has(notification.sourceNodeId) : false;
     return {
       ...notification,
-      isPresentInLatestResult: notification.sourceNodeId ? openNodeIds.has(notification.sourceNodeId) : false,
+      ...(unresolvedNodeIds.has(notification.sourceNodeId)
+        ? {}
+        : {
+            isPresentInLatestResult: Boolean(notification.sourceNodeId) && openNodeIds.has(notification.sourceNodeId),
+          }),
       ...(hasApprovedInfo ? { isApproved: isApprovedByNodeId.get(notification.sourceNodeId as string) } : {}),
       ...(hasChangesRequestedInfo
         ? { isChangesRequested: isChangesRequestedByNodeId.get(notification.sourceNodeId as string) }
@@ -463,7 +476,7 @@ export function applyLatestResultStatus(
 /**
  * close 済みと判定できた通知を通知一覧から取り除く。
  *
- * `sourceNodeId` を持たない通知は状態を確認できないため除外対象にしない。
+ * 状態を確認できなかった通知と、`sourceNodeId` を持たない通知は除外対象にしない。
  * 残す通知には approved 対応表の値を反映する。
  * @param notifications 保存済み通知一覧
  * @param latestStatus 最新 API 結果に基づく open node ID 集合と approved 対応表
@@ -473,10 +486,16 @@ export function removeClosedNotifications(
   notifications: StoredNotification[],
   latestStatus: LatestNotificationStatus,
 ): StoredNotification[] {
-  const { openNodeIds, isApprovedByNodeId, isChangesRequestedByNodeId, isDraftByNodeId, commentCountByNodeId } =
-    latestStatus;
+  const {
+    openNodeIds,
+    unresolvedNodeIds,
+    isApprovedByNodeId,
+    isChangesRequestedByNodeId,
+    isDraftByNodeId,
+    commentCountByNodeId,
+  } = latestStatus;
   return notifications
-    .filter((notification) => !notification.sourceNodeId || openNodeIds.has(notification.sourceNodeId))
+    .filter(({ sourceNodeId }) => !sourceNodeId || openNodeIds.has(sourceNodeId) || unresolvedNodeIds.has(sourceNodeId))
     .map((notification) => {
       const hasApprovedInfo = notification.sourceNodeId ? isApprovedByNodeId.has(notification.sourceNodeId) : false;
       const hasChangesRequestedInfo = notification.sourceNodeId
@@ -499,4 +518,67 @@ export function removeClosedNotifications(
         ...(hasCommentCountInfo ? { commentCount: commentCountByNodeId.get(notification.sourceNodeId as string) } : {}),
       };
     });
+}
+
+/** 続けて行う検索の範囲を重ねる長さ (ミリ秒)。更新が GitHub の検索に反映されるまでの遅れを吸収する。 */
+const SEARCH_OVERLAP_MS = 60_000;
+
+/**
+ * Date を秒精度の UTC ISO8601 文字列へ変換する。
+ * @param value 変換対象の日時
+ * @returns ミリ秒を除いた UTC 文字列
+ */
+export function toUtcIsoSeconds(value: Date): string {
+  return value.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * 次の監視サイクルで使う検索の基準時刻を決める。
+ *
+ * 検索より後に起きた更新が次の検索から漏れないよう、検索した時刻より前にする。
+ * @param lastCheckedAt 今回の検索の基準時刻
+ * @param searchedAt 検索を送った時刻 (GitHub の時計、ミリ秒)
+ * @returns 秒精度の UTC ISO8601 文字列
+ */
+export function resolveNextLastCheckedAt(lastCheckedAt: string, searchedAt: number): string {
+  const next = searchedAt - SEARCH_OVERLAP_MS;
+  const current = new Date(lastCheckedAt).getTime();
+  // 基準時刻は戻さない。ただし、時計のずれで未来になっている場合は正しい時刻へ直す
+  return toUtcIsoSeconds(new Date(current <= searchedAt ? Math.max(current, next) : next));
+}
+
+/**
+ * 前回のサイクルで通知へ反映済みの更新を検索結果から取り除く。
+ * @param nodes search API で取得した項目一覧
+ * @param processedUpdates 反映済みの更新 (node ID -> updatedAt)
+ * @returns まだ反映していない更新がある項目一覧
+ */
+export function excludeProcessedUpdates(
+  nodes: IssueOrPullRequestNode[],
+  processedUpdates: Record<string, string>,
+): IssueOrPullRequestNode[] {
+  return nodes.filter((node) => !node.id || processedUpdates[node.id] !== node.updatedAt);
+}
+
+/**
+ * 次の検索にもう一度現れる更新を、反映済みとして記録する。
+ *
+ * 更新時刻は秒精度なので、検索と同じ秒の更新は、その後に起きた更新と区別できない。
+ * 漏らさないことを優先し、記録に含めない。
+ * @param nodes search API で取得した項目一覧
+ * @param nextLastCheckedAt 次の検索の基準時刻
+ * @param searchedAt 検索を送った時刻 (GitHub の時計、ミリ秒)
+ * @returns 反映済みの更新 (node ID -> updatedAt)
+ */
+export function collectProcessedUpdates(
+  nodes: IssueOrPullRequestNode[],
+  nextLastCheckedAt: string,
+  searchedAt: number,
+): Record<string, string> {
+  const searchedSecond = Math.floor(searchedAt / 1000) * 1000;
+  return Object.fromEntries(
+    nodes
+      .filter((node) => isDateAfter(node.updatedAt, nextLastCheckedAt) && Date.parse(node.updatedAt) < searchedSecond)
+      .flatMap((node) => (node.id ? [[node.id, node.updatedAt]] : [])),
+  );
 }

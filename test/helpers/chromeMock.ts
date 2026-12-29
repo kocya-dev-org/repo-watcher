@@ -103,6 +103,7 @@ export function createChromeMock(initial?: {
   const runtimeStartupListeners: EmptyListener[] = [];
   const storageChangedListeners: StorageChangeListener[] = [];
   const runtimeMessageListeners: RuntimeMessageListener[] = [];
+  const runtimeConnectListeners: ((port: unknown) => void)[] = [];
 
   const localState: StorageState = { ...(initial?.local ?? {}) };
   const syncState: StorageState = { ...(initial?.sync ?? {}) };
@@ -115,11 +116,20 @@ export function createChromeMock(initial?: {
     }
   };
 
+  /** 次の書き込みを失敗させる保存領域。 */
+  const failingAreas = new Set<StorageAreaName>();
+
   const createStorageArea = (areaName: StorageAreaName, state: StorageState) => ({
     get: vi.fn((query: unknown, callback: (items: unknown) => void) => {
       callback(resolveStorageGet(query, state));
     }),
     set: vi.fn((items: StorageState, callback?: () => void) => {
+      if (failingAreas.delete(areaName)) {
+        chromeMock.runtime.lastError = { message: 'QUOTA_BYTES quota exceeded' };
+        callback?.();
+        chromeMock.runtime.lastError = undefined;
+        return;
+      }
       const changes = buildChanges(items, state);
       Object.assign(state, cloneValue(items));
       callback?.();
@@ -194,6 +204,25 @@ export function createChromeMock(initial?: {
           runtimeStartupListeners.push(listener);
         }),
       },
+      connect: vi.fn(({ name }: { name: string }) => {
+        const clientListeners: EmptyListener[] = [];
+        const serverListeners: EmptyListener[] = [];
+        const toPort = (own: EmptyListener[], other: EmptyListener[]) => ({
+          name,
+          onDisconnect: { addListener: (listener: EmptyListener) => void own.push(listener) },
+          // 切断は、切った側には通知されない
+          disconnect: () => other.forEach((listener) => listener()),
+        });
+        for (const listener of runtimeConnectListeners) {
+          listener(toPort(serverListeners, clientListeners));
+        }
+        return toPort(clientListeners, serverListeners);
+      }),
+      onConnect: {
+        addListener: vi.fn((listener: (port: unknown) => void) => {
+          runtimeConnectListeners.push(listener);
+        }),
+      },
       onMessage: {
         addListener: vi.fn((listener: RuntimeMessageListener) => {
           runtimeMessageListeners.push(listener);
@@ -230,6 +259,9 @@ export function createChromeMock(initial?: {
     },
     setMessages: (nextMessages: ChromeMessages) => {
       messages = structuredClone(nextMessages);
+    },
+    failNextSet: (areaName: StorageAreaName) => {
+      failingAreas.add(areaName);
     },
     triggerAlarm: (name: string) => {
       for (const listener of alarmsListeners) {

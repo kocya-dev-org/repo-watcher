@@ -204,8 +204,11 @@ describe('popup App', () => {
       readNotificationIds: [],
       badgeCount: 0,
     });
+    chromeMock.chrome.runtime.sendMessage.mockImplementationOnce(
+      (_message: unknown, callback?: (response: unknown) => void) => callback?.({ ok: true }),
+    );
     await act(async () => {
-      chromeMock.triggerStorageChanged({}, 'sync');
+      view.container.querySelector<HTMLButtonElement>(`button[title="${t('popup.refresh.idle')}"]`)?.click();
     });
     await flushPromises();
 
@@ -818,7 +821,7 @@ describe('popup App', () => {
     await view.unmount();
   });
 
-  it('popup を閉じたときに既読通知を一覧から除去する', async () => {
+  it('既読にしても閉じるまで通知を残し、閉じたことは background との接続で知らせる', async () => {
     chromeMock.setLocalState({
       notifications: [
         {
@@ -860,25 +863,17 @@ describe('popup App', () => {
     });
     await flushPromises();
 
+    const { disconnect } = vi.mocked(chromeMock.chrome.runtime.connect).mock.results[0].value;
+    const disconnectSpy = vi.fn(disconnect);
+    vi.mocked(chromeMock.chrome.runtime.connect).mock.results[0].value.disconnect = disconnectSpy;
     await view.unmount();
 
-    expect(chromeMock.getLocalState()).toMatchObject({
-      notifications: [
-        {
-          id: 'ISSUE_1',
-          kinds: ['mention'],
-          isPullRequest: false,
-          owner: 'octo',
-          repo: 'repo',
-          number: 11,
-          title: 'Issue メンション',
-          url: 'https://example.com/issues/11',
-          detectedAt: '2026-05-06T07:00:00.000Z',
-        },
-      ],
-      readNotificationIds: [],
-      badgeCount: 1,
-    });
+    expect(chromeMock.chrome.runtime.connect).toHaveBeenCalledWith({ name: 'popup' });
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    const { notifications, readNotificationIds, badgeCount } = chromeMock.getLocalState();
+    expect((notifications as { id: string }[]).map(({ id }) => id)).toEqual(['PR_1', 'ISSUE_1']);
+    expect(readNotificationIds).toEqual(['PR_1']);
+    expect(badgeCount).toBe(1);
     expect(chromeMock.chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
   });
 
@@ -1658,6 +1653,101 @@ describe('popup App', () => {
     expect(view.container.querySelectorAll('button[aria-expanded]')).toHaveLength(0);
     expect(view.container.textContent).not.toContain('octo/repo');
 
+    await view.unmount();
+  });
+
+  const pullRequest = (id: string) => ({
+    id,
+    kinds: ['new'],
+    sourceNodeId: id,
+    isPullRequest: true,
+    owner: 'octo',
+    repo: 'repo',
+    number: 1,
+    title: `title of ${id}`,
+    url: `https://example.com/pr/${id}`,
+    detectedAt: '2026-05-06T08:00:00.000Z',
+  });
+
+  it('KG-21 監視で消えた通知を既読にしても、既読 ID を残さない', async () => {
+    chromeMock.setLocalState({ notifications: [pullRequest('P1'), pullRequest('P2')], badgeCount: 2 });
+    const view = await renderReact(<App />);
+
+    chromeMock.setLocalState({ notifications: [pullRequest('P2'), pullRequest('P3')], badgeCount: 2 });
+    for (const title of ['title of P1', 'title of P2']) {
+      await act(async () => {
+        findClickableItem(view.container, title)?.querySelector<HTMLButtonElement>('button[title="未読"]')?.click();
+      });
+      await flushPromises();
+    }
+
+    // popup の写しにない P3 も、バッジに数える
+    expect(chromeMock.getLocalState()).toMatchObject({ readNotificationIds: ['P2'], badgeCount: 1 });
+    await view.unmount();
+  });
+
+  it('既読を保存できなければ、表示を戻して失敗を知らせる', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chromeMock.setLocalState({ notifications: [pullRequest('P1')], badgeCount: 1 });
+    const view = await renderReact(<App />);
+
+    chromeMock.failNextSet('local');
+    await act(async () => {
+      findClickableItem(view.container, 'title of P1')
+        ?.querySelector<HTMLButtonElement>('button[title="未読"]')
+        ?.click();
+    });
+    await flushPromises();
+
+    expect(view.container.textContent).toContain(t('popup.refresh.errorFallback'));
+    expect(findClickableItem(view.container, 'title of P1')?.querySelector('button[title="未読"]')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('既読の通知を取り除いた結果を保存できなくても、一覧を表示する', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chromeMock.setLocalState({
+      notifications: [pullRequest('P1'), pullRequest('P2')],
+      readNotificationIds: ['P1'],
+      badgeCount: 1,
+    });
+    chromeMock.failNextSet('local');
+    const view = await renderReact(<App />);
+
+    expect(findClickableItem(view.container, 'title of P1')).toBeFalsy();
+    expect(findClickableItem(view.container, 'title of P2')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    ['failure', 'workflows.resultFailure'],
+    ['timed_out', 'workflows.resultFailure'],
+    ['success', 'workflows.resultSuccess'],
+    [null, 'workflows.resultInProgress'],
+    ['cancelled', 'workflows.resultCancelled'],
+    ['skipped', 'workflows.resultSkipped'],
+    ['neutral', 'workflows.resultOther'],
+    ['stale', 'workflows.resultOther'],
+  ])('KG-07 conclusion が %s の実行に対応する結果を表示する', async (conclusion, labelKey) => {
+    const htmlUrl = 'https://github.com/octo/repo/actions/runs/1';
+    chromeMock.setLocalState({
+      workflowRuns: [
+        {
+          workflowId: 1,
+          workflowName: 'CI',
+          conclusion,
+          status: '',
+          htmlUrl,
+          workflowHtmlUrl: '',
+          owner: 'o',
+          repo: 'r',
+        },
+      ],
+    });
+    const view = await renderReact(<App />);
+    await act(async () => findTab(view.container, 'Workflows')?.click());
+
+    expect(view.container.querySelector(`a[href="${htmlUrl}"]`)?.textContent).toBe(t(labelKey));
     await view.unmount();
   });
 });

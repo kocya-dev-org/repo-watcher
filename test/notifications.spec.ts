@@ -11,7 +11,6 @@ import {
   pruneReadNotifications,
   reconcileNotificationState,
   removeExpiredNotifications,
-  toggleNotificationRead,
   type NotificationKind,
   type StoredNotification,
 } from '../src/shared/notifications';
@@ -59,68 +58,15 @@ describe('filterNotificationsByIssueSettings', () => {
   });
 });
 
-describe('toggleNotificationRead', () => {
-  it('未既読 ID を渡すと既読一覧へ追加する', () => {
-    expect(toggleNotificationRead([], 'ISSUE_1')).toEqual(['ISSUE_1']);
-    expect(toggleNotificationRead(['ISSUE_2'], 'ISSUE_1')).toEqual(['ISSUE_2', 'ISSUE_1']);
-  });
-
-  it('既読 ID を渡すと既読一覧から除去する', () => {
-    expect(toggleNotificationRead(['ISSUE_1'], 'ISSUE_1')).toEqual([]);
-    expect(toggleNotificationRead(['ISSUE_1', 'ISSUE_2'], 'ISSUE_1')).toEqual(['ISSUE_2']);
-  });
-
-  it('同じ ID を続けて渡すと状態が反転する', () => {
-    const added = toggleNotificationRead([], 'ISSUE_1');
-    const removed = toggleNotificationRead(added, 'ISSUE_1');
-
-    expect(added).toEqual(['ISSUE_1']);
-    expect(removed).toEqual([]);
-  });
-});
-
 describe('pruneReadNotifications', () => {
-  const notifications: StoredNotification[] = [
-    createStoredNotification({ id: 'ISSUE_1' }),
-    createStoredNotification({ id: 'ISSUE_2' }),
-    createStoredNotification({ id: 'ISSUE_3' }),
-  ];
+  const notifications = ['ISSUE_1', 'ISSUE_2', 'ISSUE_3'].map((id) => createStoredNotification({ id }));
 
-  it('既読 ID に該当する通知を除外し readNotificationIds を空へリセットする', () => {
-    const result = pruneReadNotifications(notifications, ['ISSUE_2']);
-
-    expect(result.notifications.map((notification) => notification.id)).toEqual(['ISSUE_1', 'ISSUE_3']);
-    expect(result.readNotificationIds).toEqual([]);
-    expect(result.badgeCount).toBe(2);
-  });
-
-  it('badgeCount は未読件数と一致する', () => {
-    const result = pruneReadNotifications(notifications, ['ISSUE_1', 'ISSUE_3']);
-
-    expect(result.notifications.map((notification) => notification.id)).toEqual(['ISSUE_2']);
-    expect(result.badgeCount).toBe(1);
-  });
-
-  it('空配列入力では空の結果と badgeCount 0 を返す', () => {
-    const result = pruneReadNotifications([], []);
-
-    expect(result.notifications).toEqual([]);
-    expect(result.readNotificationIds).toEqual([]);
-    expect(result.badgeCount).toBe(0);
-  });
-
-  it('全件既読では通知が全て除外され badgeCount 0 になる', () => {
-    const result = pruneReadNotifications(notifications, ['ISSUE_1', 'ISSUE_2', 'ISSUE_3']);
-
-    expect(result.notifications).toEqual([]);
-    expect(result.badgeCount).toBe(0);
-  });
-
-  it('該当既読なしでは全件が残り badgeCount が総数と一致する', () => {
-    const result = pruneReadNotifications(notifications, ['UNKNOWN_ID']);
-
-    expect(result.notifications.map((notification) => notification.id)).toEqual(['ISSUE_1', 'ISSUE_2', 'ISSUE_3']);
-    expect(result.badgeCount).toBe(3);
+  it.each([
+    { readIds: ['ISSUE_2'], expected: ['ISSUE_1', 'ISSUE_3'] },
+    { readIds: ['ISSUE_1', 'ISSUE_2', 'ISSUE_3'], expected: [] },
+    { readIds: ['UNKNOWN_ID'], expected: ['ISSUE_1', 'ISSUE_2', 'ISSUE_3'] },
+  ])('既読 ID $readIds に該当する通知だけを除外する', ({ readIds, expected }) => {
+    expect(pruneReadNotifications(notifications, readIds).map(({ id }) => id)).toEqual(expected);
   });
 });
 

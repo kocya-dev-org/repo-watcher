@@ -8,25 +8,56 @@ import Tooltip from '@mui/material/Tooltip';
 import { COLORS } from '../shared/colors';
 import { getMessage } from '../shared/i18n';
 import { clearEncryptedPat, hasReadablePat, saveEncryptedPat } from '../shared/patStorage';
-import type { WatchTargetRepo } from '../shared/repositories';
-import type { WatchTargetWorkflow } from '../shared/workflows';
-import { DEFAULT_EXPIRED_RETENTION_DAYS, DEFAULT_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES } from '../shared/settings';
+import { setStorage } from '../shared/chromeStorage';
+import { withStoreLock } from '../shared/notificationStore';
+import { getRepoKey } from '../shared/repositories';
+import { MIN_INTERVAL_MINUTES } from '../shared/settings';
+import { loadSyncSettings, SYNC_SETTINGS_DEFAULTS, type SyncSettings } from '../shared/syncSettings';
 import RepositoryDialog from './RepositoryDialog';
 import WorkflowDialog from './WorkflowDialog';
 import { primaryButtonStyle, secondaryButtonStyle } from './buttonStyles';
 
-type SettingsForm = {
-  pat: string;
-  repos: WatchTargetRepo[];
-  workflows: WatchTargetWorkflow[];
-  intervalMinutes: number;
-  notifyDraftPr: boolean;
-  autoRemoveClosed: boolean;
-  notifyIssues: boolean;
-  notifyAssignedIssuesOnly: boolean;
-  autoRemoveExpired: boolean;
-  expiredRetentionDays: number;
-};
+/** 設定画面で編集する設定。一時停止は popup だけが変更する。 */
+type EditableSettings = Omit<SyncSettings, 'isWatchPaused'>;
+
+type SettingsForm = EditableSettings & { pat: string };
+
+/**
+ * 保存できる値に整える。
+ * @param settings 入力された設定
+ * @returns 下限などを満たす設定
+ */
+function normalizeSettings(settings: EditableSettings): EditableSettings {
+  return {
+    ...settings,
+    intervalMinutes: Math.max(MIN_INTERVAL_MINUTES, Number(settings.intervalMinutes) || MIN_INTERVAL_MINUTES),
+    notifyAssignedIssuesOnly: settings.notifyIssues && settings.notifyAssignedIssuesOnly,
+    expiredRetentionDays: Math.max(1, Number(settings.expiredRetentionDays) || 1),
+  };
+}
+
+/**
+ * 2 つの設定で値が異なる項目を返す。
+ * @param base 比較元の設定
+ * @param next 比較先の設定
+ * @returns 値が異なる項目だけを持つ、比較先の設定
+ */
+function pickChangedSettings(base: EditableSettings, next: EditableSettings): Partial<EditableSettings> {
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(base[key as keyof EditableSettings]),
+    ),
+  );
+}
+
+/**
+ * sync storage から、設定画面で編集する設定を読み込む。
+ * @returns 現在の設定
+ */
+async function loadEditableSettings(): Promise<EditableSettings> {
+  const { isWatchPaused: _isWatchPaused, ...settings } = await loadSyncSettings();
+  return settings;
+}
 
 /** 説明文の共通スタイル */
 const descriptionStyle: React.CSSProperties = { margin: '4px 0', color: COLORS.fgNeutral };
@@ -62,18 +93,9 @@ function formatLastCheckedAt(value: string | null): string | null {
  */
 const OptionsApp: React.FC = () => {
   const t = getMessage;
-  const [form, setForm] = useState<SettingsForm>({
-    pat: '',
-    repos: [],
-    workflows: [],
-    intervalMinutes: DEFAULT_INTERVAL_MINUTES,
-    notifyDraftPr: true,
-    autoRemoveClosed: true,
-    notifyIssues: true,
-    notifyAssignedIssuesOnly: false,
-    autoRemoveExpired: true,
-    expiredRetentionDays: DEFAULT_EXPIRED_RETENTION_DAYS,
-  });
+  const [form, setForm] = useState<SettingsForm>({ ...SYNC_SETTINGS_DEFAULTS, pat: '' });
+  /** 画面に読み込んだ時点の設定。読み込みが終わるまでは null で、保存できない。 */
+  const [loadedSettings, setLoadedSettings] = useState<EditableSettings | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -110,45 +132,12 @@ const OptionsApp: React.FC = () => {
       }
     });
 
-    chrome.storage.sync.get(
-      {
-        repos: [],
-        workflows: [],
-        intervalMinutes: DEFAULT_INTERVAL_MINUTES,
-        notifyDraftPr: true,
-        autoRemoveClosed: true,
-        notifyIssues: true,
-        notifyAssignedIssuesOnly: false,
-        autoRemoveExpired: true,
-        expiredRetentionDays: DEFAULT_EXPIRED_RETENTION_DAYS,
-      },
-      (items: {
-        repos?: unknown;
-        workflows?: unknown;
-        intervalMinutes?: unknown;
-        notifyDraftPr?: unknown;
-        autoRemoveClosed?: unknown;
-        notifyIssues?: unknown;
-        notifyAssignedIssuesOnly?: unknown;
-        autoRemoveExpired?: unknown;
-        expiredRetentionDays?: unknown;
-      }) => {
-        const repos = Array.isArray(items.repos) ? (items.repos as WatchTargetRepo[]) : [];
-        const workflows = Array.isArray(items.workflows) ? (items.workflows as WatchTargetWorkflow[]) : [];
-        setForm({
-          pat: '',
-          repos,
-          workflows,
-          intervalMinutes: Number(items.intervalMinutes) || DEFAULT_INTERVAL_MINUTES,
-          notifyDraftPr: items.notifyDraftPr === undefined ? true : Boolean(items.notifyDraftPr),
-          autoRemoveClosed: items.autoRemoveClosed === undefined ? true : Boolean(items.autoRemoveClosed),
-          notifyIssues: items.notifyIssues === undefined ? true : Boolean(items.notifyIssues),
-          notifyAssignedIssuesOnly: Boolean(items.notifyAssignedIssuesOnly),
-          autoRemoveExpired: items.autoRemoveExpired === undefined ? true : Boolean(items.autoRemoveExpired),
-          expiredRetentionDays: Number(items.expiredRetentionDays) || DEFAULT_EXPIRED_RETENTION_DAYS,
-        });
-      },
-    );
+    void loadEditableSettings().then((settings) => {
+      if (isActive) {
+        setLoadedSettings(settings);
+        setForm((prev) => ({ ...settings, pat: prev.pat }));
+      }
+    });
 
     return () => {
       isActive = false;
@@ -166,38 +155,38 @@ const OptionsApp: React.FC = () => {
   /**
    * 設定フォームの送信ハンドラ。
    *
-   * - 通常設定を sync storage に保存
+   * - 通常設定のうち、この画面で変えた項目だけを sync storage に保存
    * - 入力された PAT があれば暗号化して local storage に保存
    * - 保存完了メッセージを一時的に表示
    */
   const handleSubmit: React.FormEventHandler = (e) => {
     e.preventDefault();
+    if (!loadedSettings) {
+      return;
+    }
     void (async () => {
       setIsSaving(true);
       setSaveMessage(null);
       setSaveError(null);
       try {
-        const intervalMinutes = Math.max(MIN_INTERVAL_MINUTES, Number(form.intervalMinutes) || MIN_INTERVAL_MINUTES);
-        setForm((prev) => ({ ...prev, intervalMinutes }));
-        await new Promise<void>((resolve) => {
-          chrome.storage.sync.set(
-            {
-              repos: form.repos,
-              workflows: form.workflows,
-              intervalMinutes,
-              notifyDraftPr: form.notifyDraftPr,
-              autoRemoveClosed: form.autoRemoveClosed,
-              notifyIssues: form.notifyIssues,
-              notifyAssignedIssuesOnly: form.notifyIssues && form.notifyAssignedIssuesOnly,
-              autoRemoveExpired: form.autoRemoveExpired,
-              expiredRetentionDays: form.expiredRetentionDays,
-            },
-            () => resolve(),
-          );
-        });
+        const { pat, ...input } = form;
+        const changes = pickChangedSettings(loadedSettings, normalizeSettings(input));
+        const current = await loadEditableSettings();
+        const next = { ...current, ...changes };
+        // 監視から外したリポジトリのワークフローは、一緒に外す
+        const repoKeys = new Set(next.repos.map((repo) => getRepoKey(repo.owner, repo.name)));
+        next.workflows = next.workflows.filter(({ owner, name }) => repoKeys.has(getRepoKey(owner, name)));
 
-        if (form.pat.trim().length > 0) {
-          await saveEncryptedPat(form.pat.trim());
+        const writes = pickChangedSettings(current, next);
+        if (Object.keys(writes).length > 0) {
+          await setStorage('sync', writes);
+        }
+        // ほかの画面で変わった項目も含め、保存した結果を表示する
+        setLoadedSettings(next);
+        setForm((prev) => ({ ...prev, ...next }));
+
+        if (pat.trim().length > 0) {
+          await saveEncryptedPat(pat.trim());
         }
 
         setHasSavedPat(await loadPatStatus());
@@ -224,7 +213,7 @@ const OptionsApp: React.FC = () => {
       setSaveMessage(null);
       setSaveError(null);
       try {
-        await clearEncryptedPat();
+        await withStoreLock(clearEncryptedPat);
         setHasSavedPat(await loadPatStatus());
         setForm((prev) => ({ ...prev, pat: '' }));
         setSaveMessage(t('pat.deleteSuccess'));
@@ -244,9 +233,7 @@ const OptionsApp: React.FC = () => {
    */
   const handleResetLastCheckedAt = () => {
     void (async () => {
-      await new Promise<void>((resolve) => {
-        chrome.storage.local.set({ lastCheckedAt: null }, () => resolve());
-      });
+      await setStorage('local', { lastCheckedAt: null });
       setLastCheckedAt(null);
     })();
   };
@@ -444,7 +431,7 @@ const OptionsApp: React.FC = () => {
           </CardContent>
         </Card>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button type="submit" disabled={isSaving} style={primaryButtonStyle}>
+          <button type="submit" disabled={isSaving || !loadedSettings} style={primaryButtonStyle}>
             {t('save.submit')}
           </button>
           {saveMessage && <span style={{ color: COLORS.success }}>{saveMessage}</span>}

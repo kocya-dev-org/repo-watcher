@@ -201,6 +201,26 @@
     "message": "Hinzufügen",
     "description": "Repository add button"
   },
+  "repoDialog_errorInvalid": {
+    "message": "Verwenden Sie das Format owner/repo: $repo$",
+    "description": "Invalid repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
+  },
+  "repoDialog_errorDuplicate": {
+    "message": "Mehrfach aufgeführt: $repo$",
+    "description": "Duplicated repository input",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "owner/repo"
+      }
+    }
+  },
   "repoDialog_cancel": {
     "message": "Abbrechen",
     "description": "Repository dialog cancel"
@@ -425,6 +445,10 @@
     "message": "Fehlgeschlagen",
     "description": "Failed run label"
   },
+  "workflows_resultInProgress": { "message": "Läuft", "description": "Queued or running run label" },
+  "workflows_resultCancelled": { "message": "Abgebrochen", "description": "Cancelled run label" },
+  "workflows_resultSkipped": { "message": "Übersprungen", "description": "Skipped run label" },
+  "workflows_resultOther": { "message": "Sonstiges", "description": "Label for neutral and stale runs" },
   "popup_tabs_workflow": {
     "message": "Workflows",
     "description": "Workflow tab"
